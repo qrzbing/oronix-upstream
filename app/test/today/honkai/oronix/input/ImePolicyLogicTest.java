@@ -34,20 +34,6 @@ public final class ImePolicyLogicTest {
             && !ImePolicyLogic.containsNonAscii(null), "ascii/empty/null only");
         check(ImePolicyLogic.containsNonAscii("你好") && ImePolicyLogic.containsNonAscii("a，b"), "detects non-ascii");
 
-        /* 3. IME mode normalization & overrides */
-        check("pan".equals(ImePolicyLogic.normalizeImeMode(null))
-            && "pan".equals(ImePolicyLogic.normalizeImeMode("bogus"))
-            && "overlay".equals(ImePolicyLogic.normalizeImeMode("overlay")), "normalizeImeMode");
-        check("".equals(ImePolicyLogic.normalizeImeModeOverride(null))
-            && "".equals(ImePolicyLogic.normalizeImeModeOverride("bogus"))
-            && "resize".equals(ImePolicyLogic.normalizeImeModeOverride("resize"))
-            && "overlay".equals(ImePolicyLogic.normalizeImeModeOverride("overlay")), "normalizeImeModeOverride");
-        check("pan".equals(ImePolicyLogic.resolveImeMode("resize", "pan"))
-            && "overlay".equals(ImePolicyLogic.resolveImeMode("resize", "overlay"))
-            && "resize".equals(ImePolicyLogic.resolveImeMode("overlay", "resize"))
-            && "overlay".equals(ImePolicyLogic.resolveImeMode("overlay", ""))
-            && "resize".equals(ImePolicyLogic.resolveImeMode("resize", "")), "resolveImeMode");
-
         /* 5. Qt QAbstractItemView type-ahead IME vs real text editors/terminals */
         check(ImePolicyLogic.isNonTextItemViewIme(false, 7, 0, 60, 60), "Krita brush preset cell suppressed");
         check(ImePolicyLogic.isNonTextItemViewIme(false, 0, 0, 60, 60), "Krita brush preset re-enable suppressed");

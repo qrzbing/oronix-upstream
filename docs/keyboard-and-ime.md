@@ -22,11 +22,10 @@ Oronix supports touch soft keyboards (Gboard, Sogou, Baidu, Samsung, etc.), phys
 
 ### On-Screen Keyboard & X11 IME
 
-- **Wayland CJK / Unicode IME (`zwp_text_input_v3`)**. Choose how rootless windows handle the keyboard in **Settings → Soft Keyboard**.
-  - **Pan to Cursor (default)** keeps the Linux window size stable. On Android 11 or later, the view moves up just enough to reveal the text cursor when the app reports its position. Until the app reports one, the view moves for the line you tapped. On Android 10 the keyboard overlays the content.
-  - **Floating Overlay** keeps the keyboard over the content without following the cursor.
-  - **Resize Window** gives the app a smaller window above the keyboard. Apps that dismiss menus on resize may close them when the keyboard opens or closes.
-  - Long-press an app card to override the layout or disable automatic opening. Saved layout choices still apply. After dismissing the keyboard on a touchscreen, tap the text field again or use the floating keyboard button to reopen it. Some apps do not ask for the keyboard again when you tap a field that already has focus; use the button there. Tapping a menu or toolbar does not request the keyboard.
+- **Wayland CJK / Unicode IME (`zwp_text_input_v3`)**. Opening or closing the keyboard keeps the Linux window size and zoom level stable in rootless windows and the updated Niri desktop.
+  - On Android 11 or later, the view moves up to keep the text cursor clear of the keyboard. In Niri only the content of the active column moves. The top bar and other columns stay in place.
+  - Until the app reports a cursor, Oronix can use the position you tapped. If neither position is available, or on Android 10, the keyboard covers the content. The view returns to its original position when the keyboard closes.
+  - Previous keyboard layout choices no longer apply. Long-press an app card to disable automatic keyboard opening. Tap a text field or use the floating keyboard button to reopen the keyboard. Some apps do not request it again for an already focused field.
   - Hold the floating keyboard button to open a menu for showing or hiding the keyboard and switching the Android input method.
   - **Settings → Performance HUD → Show Input Method State** overlays the IME state, recent events and the caret reported by the app, and writes them to logcat under the `OronixIme` tag. Turn it on when reporting a keyboard problem.
   - The text cursor position is reported to the Android IME when the IME asks for it, so candidate windows for a physical keyboard (Fcitx5, for example) follow the cursor. Some apps report the cursor only after the first committed text; until then the IME decides where its candidate window goes.

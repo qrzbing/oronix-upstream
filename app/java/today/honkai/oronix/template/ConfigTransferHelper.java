@@ -273,7 +273,6 @@ public final class ConfigTransferHelper {
             dst.compatSandbox = src.compatSandbox;
             dst.scale120 = src.scale120;
             dst.orientation = src.orientation != null ? src.orientation : "";
-            dst.imeMode = src.imeMode != null ? src.imeMode : "";
             dst.disableAutoIme = src.disableAutoIme;
             dst.backMode = src.backMode != null ? src.backMode : "";
             dst.windowSize = src.windowSize != null ? src.windowSize : "";

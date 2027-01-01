@@ -187,6 +187,7 @@ public final class DesktopHostActivity extends Activity implements
     private int lastMouseButtons, dragWinId;
     private boolean dragActive, dragDropDispatched;
     private ClipDescription dragDesc;
+    private final float[] dragPoint = new float[4]; // MAIN only: x, y, width, height in client coordinates
     private final Runnable instanceStateListener = this::onInstanceStateChanged;
 
     @Override
@@ -701,12 +702,17 @@ public final class DesktopHostActivity extends Activity implements
         }
     }
 
+    private boolean hideSystemBars(Configuration cfg) {
+        return WaylandTaskController.shouldHideStatusBar(
+            DisplayPrefs.getStatusBarMode(this), cfg != null && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE,
+            isInMultiWindowMode());
+    }
+
     @SuppressWarnings("deprecation")
     private void applyWindowChrome(Configuration cfg, boolean canTouchController) {
         Window win = getWindow();
         if (win == null) return;
-        boolean hideStatus = WaylandTaskController.shouldHideStatusBar(
-            DisplayPrefs.getStatusBarMode(this), cfg != null && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE, isInMultiWindowMode());
+        boolean hideStatus = hideSystemBars(cfg);
         WindowManager.LayoutParams lp = win.getAttributes();
         if (Build.VERSION.SDK_INT >= 30) {
             win.setDecorFitsSystemWindows(false);
@@ -717,8 +723,9 @@ public final class DesktopHostActivity extends Activity implements
             WindowInsetsController c = canTouchController ? win.getInsetsController() : null;
             if (c != null) {
                 c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                if (hideStatus) c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                else c.show(WindowInsets.Type.statusBars());
+                int bars = WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars();
+                if (hideStatus) c.hide(bars);
+                else c.show(bars);
             }
         } else {
             int want = DisplayPrefs.getCutoutMaxDp(this) != 0
@@ -738,7 +745,11 @@ public final class DesktopHostActivity extends Activity implements
     private void installWindowInsets(FrameLayout container) {
         container.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                int bars = WindowInsets.Type.systemBars();
+                if (hideSystemBars(getResources().getConfiguration())) {
+                    bars &= ~(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+                Insets sys = insets.getInsetsIgnoringVisibility(bars);
                 Insets imeIns = insets.getInsets(WindowInsets.Type.ime());
                 Insets cut = insets.getInsets(WindowInsets.Type.displayCutout());
                 int maxCutDp = DisplayPrefs.getCutoutMaxDp(this);
@@ -801,7 +812,7 @@ public final class DesktopHostActivity extends Activity implements
             touchXs[i] = ev.getX(i);
             touchYs[i] = ev.getY(i);
         }
-        return sessionHost.dispatchTouch(action, activeId, n, touchIds, touchXs, touchYs, (int) ev.getEventTime());
+        return sessionHost.dispatchTouch(ev, activeId, n, touchIds, touchXs, touchYs);
     }
 
     private boolean handleCanvasGenericMotion(MotionEvent ev) {
@@ -868,6 +879,11 @@ public final class DesktopHostActivity extends Activity implements
 
     /* ======================== DRAG & DROP ======================== */
 
+    private boolean mapDragPoint(long owner, int winId, DragEvent ev) {
+        return owner > 0 && winId > 0
+            && WaylandServer.desktopDropPoint(owner, winId, ev.getX(), ev.getY(), dragPoint);
+    }
+
     private boolean handleDrag(DragEvent ev) {
         if (ev == null || sessionHost == null) return false;
         int foc = sessionHost.focusedWinId;
@@ -882,12 +898,13 @@ public final class DesktopHostActivity extends Activity implements
                 return true;
             case DragEvent.ACTION_DRAG_LOCATION:
                 if (!dragActive) return true;
+                if (!mapDragPoint(sessionHost.ownerToken(), foc, ev)) foc = 0;
                 if (foc != dragWinId) {
                     if (dragWinId > 0) DndBridge.onDragExited(dragWinId);
                     dragWinId = foc;
-                    if (dragWinId > 0) DndBridge.onDragEntered(dragWinId, ev.getX(), ev.getY(), dragDesc);
+                    if (dragWinId > 0) DndBridge.onDragEntered(dragWinId, dragPoint[0], dragPoint[1], dragDesc);
                 } else if (dragWinId > 0) {
-                    DndBridge.onDragLocation(dragWinId, (int) SystemClock.uptimeMillis(), ev.getX(), ev.getY());
+                    DndBridge.onDragLocation(dragWinId, (int) SystemClock.uptimeMillis(), dragPoint[0], dragPoint[1]);
                 }
                 return true;
             case DragEvent.ACTION_DRAG_EXITED:
@@ -896,9 +913,11 @@ public final class DesktopHostActivity extends Activity implements
                 return true;
             case DragEvent.ACTION_DROP: {
                 int target = foc > 0 ? foc : dragWinId;
+                long owner = sessionHost.ownerToken();
+                if (!mapDragPoint(owner, target, ev)) target = 0;
                 if (dragWinId > 0 && dragWinId != target) DndBridge.onDragExited(dragWinId);
                 dragActive = false; dragWinId = 0; dragDesc = null;
-                dragDropDispatched = target > 0 && dispatchDesktopDrop(target, ev.getX(), ev.getY(), ev);
+                dragDropDispatched = target > 0 && dispatchDesktopDrop(owner, target, ev);
                 return dragDropDispatched;
             }
             case DragEvent.ACTION_DRAG_ENDED:
@@ -909,10 +928,12 @@ public final class DesktopHostActivity extends Activity implements
         }
     }
 
-    private boolean dispatchDesktopDrop(int winId, float lx, float ly, DragEvent event) {
+    private boolean dispatchDesktopDrop(long owner, int winId, DragEvent event) {
         if (sessionHost == null) return false;
+        final float lx = dragPoint[0], ly = dragPoint[1];
+        final int cw = (int) dragPoint[2], ch = (int) dragPoint[3];
+        final boolean isX11 = WaylandServer.isX11Window(winId);
         WeakReference<DesktopSessionHost> destination = new WeakReference<>(sessionHost);
-        long owner = sessionHost.ownerToken();
         BooleanSupplier current = () -> {
             DesktopSessionHost host = destination.get();
             return host != null && owner != 0 && host.ownerToken() == owner
@@ -945,10 +966,7 @@ public final class DesktopHostActivity extends Activity implements
         }
         final Context app = getApplicationContext();
         final String inst = sessionHost.instanceId;
-        final boolean isX11 = WaylandServer.isX11Window(winId);
         final String title = WaylandServer.windowTitle(winId), appId = WaylandServer.windowAppId(winId);
-        final int cw = Math.max(surfaceW, WaylandServer.windowClientWidth(winId));
-        final int ch = Math.max(surfaceH, WaylandServer.windowClientHeight(winId));
         DndBridge.enqueueDrop(perms, () -> {
             if (!current.getAsBoolean()) return;
             File stageDir = null;
@@ -988,7 +1006,8 @@ public final class DesktopHostActivity extends Activity implements
                         }
                     }
                     if (!current.getAsBoolean()) return;
-                    ok = DndBridge.deliverStagedDrop(inst, winId, isX11, title, appId, lx, ly, lx, ly, cw, ch, dndRoot, stageDir, files, gPaths, mimes);
+                    ok = DndBridge.deliverStagedDrop(inst, winId, isX11, title, appId,
+                        lx, ly, cw, ch, dndRoot, stageDir, files, gPaths, mimes);
                 } else {
                     List<DndLogic.PayloadEntry> entries = new ArrayList<>(5);
                     if (plainSb.length() > 0) {
@@ -1080,6 +1099,7 @@ public final class DesktopHostActivity extends Activity implements
     }
     @Override public boolean isHardwareKeyboardActive() { return ime.isHardwareKeyboardActive(); }
     @Override public void onStartMenuVisibilityChanged(boolean open) {
+        if (sessionHost != null) sessionHost.onStartMenuChanged();
         input.updateKeyBridgeHost();
         syncGamepadFocus(!open && resumed && hasWindowFocus());
         if (!open && sv != null) sv.requestFocus();

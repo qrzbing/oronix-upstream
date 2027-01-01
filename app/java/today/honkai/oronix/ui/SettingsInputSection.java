@@ -36,7 +36,7 @@ import today.honkai.oronix.widget.SelectionDialog;
 import today.honkai.oronix.widget.UiKit;
 
 /**
- * Input-related settings sections: IME Mode, Back Button Mode, Input Controls, and Gamepad.
+ * Input-related settings sections: Back Button Mode, Input Controls, and Gamepad.
  */
 final class SettingsInputSection implements SettingsSectionActivity.SectionController {
     private static final float[] TRACKPAD_SENS_VALS = { 0.5f, 0.8f, 1.0f, 1.5f, 2.5f };
@@ -159,9 +159,6 @@ final class SettingsInputSection implements SettingsSectionActivity.SectionContr
     @Override
     public void render(String section, FormBuilder form) {
         switch (section) {
-            case SettingsSectionActivity.SECTION_IME_MODE:
-                renderImeMode(form);
-                break;
             case SettingsSectionActivity.SECTION_BACK_MODE:
                 renderBackMode(form);
                 break;
@@ -177,28 +174,6 @@ final class SettingsInputSection implements SettingsSectionActivity.SectionContr
             default:
                 break;
         }
-    }
-
-    /* ======================== IME MODE ======================== */
-
-    private void renderImeMode(FormBuilder form) {
-        Activity act = host.activity();
-        host.page().setTitle(I18n.t(S.main_set_ime_mode));
-        host.page().setSubtitle(null);
-
-        List<FormBuilder.RadioOption> opts = Arrays.asList(
-            FormBuilder.RadioOption.of(ImePolicyLogic.IME_MODE_PAN,
-                I18n.t(S.distro_ime_pan), I18n.t(S.setsec_ime_pan_sub)),
-            FormBuilder.RadioOption.of(ImePolicyLogic.IME_MODE_RESIZE,
-                I18n.t(S.setsec_ime_resize_title), I18n.t(S.setsec_ime_resize_sub)),
-            FormBuilder.RadioOption.of(ImePolicyLogic.IME_MODE_OVERLAY,
-                I18n.t(S.distro_ime_overlay), I18n.t(S.setsec_ime_overlay_sub))
-        );
-        form.radioCard(6, opts, InputPrefs.getImeMode(act), key -> {
-            InputPrefs.setImeMode(act, key);
-            WaylandServer.refreshDisplaySettings();
-            host.render();
-        });
     }
 
     /* ======================== BACK MODE ======================== */

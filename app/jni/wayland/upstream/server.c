@@ -56,6 +56,8 @@ struct window {
     struct wl_event_source *timer;
     int id, w, h, logical_w, logical_h, client_w, client_h, scale, flags;
     int64_t owner;
+    double pan;
+    struct { int64_t ms; double y; } press;
     uint32_t states;
     int limits[4], modal, committed_deco;
     struct wlr_xdg_toplevel_decoration_v1 *deco;
@@ -77,6 +79,7 @@ static struct {
     struct up_input input;
     struct wl_listener surface, top, activate;
     struct up_devices devices;
+    struct up_desktop_ime ime;
     struct window *hover;
     double hover_x, hover_y;
     struct wlr_output_layout *layout;
@@ -278,6 +281,11 @@ static void unmapped(struct wl_listener *listener, void *data) {
     struct wlr_surface *s = layer->surface;
     up_device_unmap(&server.devices, s);
     if (server.input.seat->keyboard_state.focused_surface == s) up_focus(&server.input, NULL);
+    struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(s);
+    if (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && xdg->data) {
+        struct window *w = xdg->data;
+        w->press.ms = -1;
+    }
     struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(s);
     if (sub && sub->parent && !sub->parent->mapped) {
         up_publish(&layer->tile, (struct up_tile){0});
@@ -525,6 +533,24 @@ static void draw(struct wlr_surface *s, int sx, int sy, void *data) {
     }
 }
 
+static struct up_viewport desktop_viewport(const struct up_view *v, const struct ime_snapshot *ime) {
+    struct window *w = v->window;
+    if (!w->owner) return (struct up_viewport){0};
+    struct up_viewport view = {
+        .owner = w->owner, .w = v->w, .h = v->h, .tap_y = -1,
+        .client_w = v->base->geometry.width, .client_h = v->base->geometry.height
+    };
+    bool active = w->owner == server.ime.owner && w->id == server.ime.target &&
+                  w->focused && v->base->surface->mapped;
+    if (active) {
+        view.bottom = server.ime.bottom;
+        view.margin = server.ime.margin;
+        if (server.ime.tap_session == ime->session && server.ime.tap_time_ms >= 0 &&
+                server.ime.tap_time_ms == w->press.ms) view.tap_y = w->press.y;
+    }
+    return view;
+}
+
 static void publish_input(const struct up_view *v, const struct up_popups *popups) {
     struct window *w = v->window;
     struct wlr_xdg_surface *base = v->base;
@@ -558,8 +584,8 @@ static void publish_input(const struct up_view *v, const struct up_popups *popup
             ime.height = lround(st->cursor_rectangle.height * v->dy);
         }
     }
-    up_state(w->id, up_has_text(&server.input, base->surface, false),
-             grab != NULL, popups->reactive, &ime, surrounding);
+    w->pan = up_state(w->id, up_has_text(&server.input, base->surface, false),
+                      grab != NULL, popups->reactive, desktop_viewport(v, &ime), ime, surrounding);
 }
 
 static void pointer(struct window *w, const struct up_cmd *cmd);
@@ -568,6 +594,7 @@ struct up_view up_window_view(struct window *w) {
     struct up_view v = {
         .id = w->id, .w = w->w, .h = w->h, .scale = w->scale, .target = w->target,
         .base = w->top->base, .pointer = pointer, .window = w, .dx = 1, .dy = 1,
+        .logical_w = w->logical_w, .logical_h = w->logical_h,
     };
     const struct wlr_box *box = &v.base->geometry;
     if (v.w <= 0 || v.h <= 0 || box->width <= 0 || box->height <= 0) return v;
@@ -589,6 +616,14 @@ struct up_view up_window_view(struct window *w) {
     }
     v.ox = (v.w - lround(box->width * v.dx)) / 2 - box->x * v.dx;
     v.oy = (v.h - lround(box->height * v.dy)) / 2 - box->y * v.dy;
+    return v;
+}
+
+// The scene worker translates the entire surface tree in one operation.
+// Keep layout, popup constraints and source cursor geometry unshifted.
+static struct up_view input_view(struct window *w) {
+    struct up_view v = up_window_view(w);
+    v.oy -= w->pan;
     return v;
 }
 
@@ -630,9 +665,9 @@ void up_render(void) {
             up_notify(w->id, CB_CLIENT_SIZE, NULL, w->client_w, w->client_h);
         }
         if (server.hover == w && !up_data_hovering() && !server.input.seat->pointer_state.button_count && !server.devices.active) {
-            double sx = 0, sy = 0;
-            struct wlr_surface *hit = up_hit(w->id, server.hover_x, server.hover_y, &sx, &sy);
-            up_pointer(&server.input, hit, UP_PTR_MOTION, now_ms(), sx, sy, 0);
+            struct up_view input = input_view(w);
+            struct up_point p = up_locate(&input, NULL, server.hover_x, server.hover_y);
+            up_pointer(&server.input, p.surface, UP_PTR_MOTION, now_ms(), p.x, p.y, 0);
         }
         struct traversal t = { .view = &v };
         wlr_xdg_surface_for_each_surface(base, draw, &t);
@@ -678,7 +713,7 @@ static void pointer(struct window *w, const struct up_cmd *cmd) {
         up_pointer(&server.input, NULL, cmd->a, cmd->ms, cmd->x, cmd->y, cmd->b);
         return;
     }
-    struct up_view v = up_window_view(w);
+    struct up_view v = input_view(w);
     struct up_cmd adjusted = *cmd;
     up_adjust_pointer(&server.devices, &w->devices, &v, &adjusted);
     cmd = &adjusted;
@@ -699,10 +734,16 @@ static void pointer(struct window *w, const struct up_cmd *cmd) {
     }
 }
 
+// Drag coordinates were mapped at the time of the Android event, before
+// staging a file could outlive the current scene or keyboard position.
 struct wlr_surface *up_hit(int id, float x, float y, double *sx, double *sy) {
     struct window *w;
     wl_list_for_each(w, &server.windows, link) {
         if (w->id != id || !w->target || !w->top->base->surface->mapped || w->w <= 0 || w->h <= 0) continue;
+        if (w->owner) {
+            struct wlr_xdg_surface *base = w->top->base;
+            return wlr_xdg_surface_surface_at(base, x + base->geometry.x, y + base->geometry.y, sx, sy);
+        }
         struct up_view v = up_window_view(w);
         struct up_point p = up_locate(&v, NULL, x, y);
         *sx = p.x;
@@ -718,6 +759,7 @@ static void cancel_device(struct wlr_surface *s, int x, int y, void *data) {
 }
 
 static void blur(struct window *w) {
+    w->press.ms = -1;
     if (server.hover == w) server.hover = NULL;
     wlr_xdg_surface_for_each_surface(w->top->base, cancel_device, NULL);
     up_popup_dismiss(w->top->base);
@@ -728,6 +770,7 @@ static void apply_target(struct window *w, struct up_cmd *cmd) {
     bool change = w->target != cmd->target || w->owner != cmd->owner || w->flags != cmd->flags;
     bool resize = w->logical_w != cmd->logical_w || w->logical_h != cmd->logical_h || w->scale != cmd->scale;
     if (change) {
+        up_data_cancel_hover(w->id);
         if (server.hover == w) server.hover = NULL;
         wlr_xdg_surface_for_each_surface(base, detach, NULL);
         up_device_release(&w->devices);
@@ -738,6 +781,10 @@ static void apply_target(struct window *w, struct up_cmd *cmd) {
     if (w->target) ANativeWindow_release(w->target);
     w->target = cmd->target;
     cmd->target = NULL;
+    if (change || resize) {
+        w->press.ms = -1;
+        w->pan = 0;
+    }
     if (w->owner != cmd->owner) up_set_stage(w->id, (struct up_stage){0});
     w->owner = cmd->owner;
     w->flags = cmd->flags;
@@ -754,7 +801,10 @@ static void apply_target(struct window *w, struct up_cmd *cmd) {
 static void layout(struct up_cmd *cmd) {
     const struct up_layout *desk = cmd->layout;
     if (desk && !wl_desktop_sink_current(cmd->owner)) return;
-    if (!desk) up_desktop_cursor_release(&server.devices);
+    if (!desk) {
+        up_desktop_cursor_release(&server.devices);
+        if (server.ime.owner == cmd->owner) server.ime = (struct up_desktop_ime){0};
+    }
     struct window *w;
     wl_list_for_each(w, &server.windows, link) {
         const struct up_layout_item *item = NULL;
@@ -803,6 +853,10 @@ void up_apply(struct up_cmd *cmd) {
     switch (cmd->type) {
     case UP_OUTPUT: update_output(cmd); return;
     case UP_LAYOUT: layout(cmd); return;
+    case UP_DESKTOP_IME:
+        if (!wl_desktop_sink_current(cmd->ime.owner)) return;
+        server.ime = cmd->ime;
+        return;
     case UP_DESKTOP_FRAME:
         wl_list_for_each(w, &server.windows, link) {
             if (w->owner == cmd->owner && w->armed) {
@@ -834,7 +888,16 @@ void up_apply(struct up_cmd *cmd) {
             break;
         case UP_DEVICE: {
             if (cmd->device.type == DEV_UNLOCK && server.hover == w) server.hover = NULL;
-            struct up_view v = up_window_view(w);
+            struct up_view v = input_view(w);
+            const struct up_device_event *ev = &cmd->device;
+            // Either route can arrive first. Once Android has confirmed a
+            // tap, unrelated touches on the shifted view cannot replace it.
+            if (ev->type == DEV_TOUCH && ev->logical && ev->kind == 0 && v.logical_h > 0 &&
+                    w->owner && w->owner == server.ime.owner && w->id == server.ime.target &&
+                    (server.ime.tap_time_ms < 0 || server.ime.tap_time_ms == ev->ms)) {
+                w->press.ms = ev->ms;
+                w->press.y = ev->y * ((double)v.h / v.logical_h);
+            }
             up_device_apply(&server.devices, &w->devices, &v, cmd);
             break;
         }

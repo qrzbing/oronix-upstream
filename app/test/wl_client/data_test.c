@@ -55,6 +55,7 @@ struct client {
     struct wl_data_offer *sel_offer, *dnd_offer;
     uint32_t dnd_serial, dnd_action;
     int sel_events, dnd_enters, dnd_drops, dnd_leaves, dnd_act_events;
+    wl_fixed_t dnd_x, dnd_y;
 
     struct zwp_primary_selection_offer_v1 *prim_offer;
     int prim_events;
@@ -142,8 +143,10 @@ static void on_dd_offer(void *d, struct wl_data_device *dd, struct wl_data_offer
 }
 static void on_dd_enter(void *d, struct wl_data_device *dd, uint32_t serial,
                         struct wl_surface *s, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {
-    (void)dd; (void)s; (void)x; (void)y;
+    (void)dd; (void)s;
     struct client *c = d;
+    c->dnd_x = x;
+    c->dnd_y = y;
     if (c->dnd_offer) wl_data_offer_destroy(c->dnd_offer);
     c->dnd_offer = o;
     c->dnd_serial = serial;
@@ -853,6 +856,17 @@ static void test_dnd(struct client *a) {
     sync_c(a);
     assert(dr.cancelled == 1);
     wl_data_source_destroy(ds);
+
+    // The column shrank to 160x100 while staging, but the client is still
+    // 320x200. The saved logical point must not be scaled a second time.
+    int64_t token = data_host_desktop(a->win_id);
+    pe = a->dnd_enters;
+    assert(data_host_dnd_enter(a->win_id, 240, 150, qt, 1));
+    while (a->dnd_enters == pe) assert(wl_display_dispatch(a->dpy) >= 0);
+    assert(a->dnd_x == wl_fixed_from_int(240) && a->dnd_y == wl_fixed_from_int(150));
+    pl = a->dnd_leaves;
+    data_host_close_desktop(token);
+    while (a->dnd_leaves == pl) assert(wl_display_dispatch(a->dpy) >= 0);
 }
 
 static void test_restart(void) {

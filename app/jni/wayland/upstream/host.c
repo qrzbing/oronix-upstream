@@ -1,18 +1,22 @@
 #include "wlbridge_priv.h"
 #include "host.h"
 #include "data.h"
+#include <math.h>
 
 /* g_lock protects just the FIFO and these MAIN-visible snapshots. 'target'
  * borrows the latest ref owned by the command queue or the display thread. */
 static struct slot {
     int id, pid;
     ANativeWindow *target;
-    bool text, popup, reactive;
+    bool text, popup, tracks_stage;
     uint32_t requested;
     struct ime_snapshot ime;
     struct up_tile *tiles;
     struct up_capabilities caps;
     struct up_stage stage;
+    int64_t owner;
+    int client_w, client_h;
+    double pan;
     uint64_t hud;
 } slots[MAX_WINS];
 static struct up_cmd *head, *tail;
@@ -69,20 +73,65 @@ static bool ime_changed(const struct ime_snapshot *old, const struct ime_snapsho
         ime->logical_width != old->logical_width || ime->logical_height != old->logical_height);
 }
 
-void up_state(int id, bool text, bool popup, bool reactive,
-              const struct ime_snapshot *ime, const char *surrounding) {
+// The editor arrives in unshifted window pixels. Project it through the very
+// same stage that the worker uses to place tiles. A tap can guide the view but
+// must never be advertised to Android as a real insertion marker.
+double up_project_editor(struct up_stage st, struct up_viewport view, struct ime_snapshot *ime) {
+    if (view.w <= 0 || view.h <= 0) return 0;
+    if (st.w <= 0 || st.h <= 0) {
+        ime->x = ime->y = ime->width = ime->height = 0;
+        return 0;
+    }
+    double sx = (double)st.w / view.w, sy = (double)st.h / view.h;
+    bool caret = ime->width > 0 || ime->height > 0;
+    double y = caret ? ime->y : view.tap_y;
+    double edge = (double)st.canvas_h - view.bottom;
+    double lift = 0;
+    if (view.bottom > 0 && edge > fmax(0, st.y) && y >= 0 && y < view.h &&
+            (!caret || (ime->x >= 0 && ime->x < view.w && ime->height >= 0))) {
+        double top = st.y + y * sy;
+        double bottom = top + (caret ? fmax(0, ime->height) * sy : 0);
+        // Never expose space below the window or lift the insertion point
+        // behind the top of its column, even with a very tall keyboard.
+        double limit = fmin((double)st.y + st.h - edge, top - fmax(0, st.y));
+        lift = fmax(0, fmin(limit, bottom + view.margin - edge));
+    }
+    if (caret) {
+        ime->x = lround(st.x + ime->x * sx);
+        ime->y = lround(st.y + ime->y * sy - lift);
+        if (ime->width > 0) ime->width = lround(fmax(1, ime->width * sx));
+        if (ime->height > 0) ime->height = lround(fmax(1, ime->height * sy));
+    }
+    return lift / sy;
+}
+
+double up_state(int id, bool text, bool popup, bool reactive, struct up_viewport view,
+                struct ime_snapshot ime, const char *surrounding) {
+    double pan = 0;
+    bool moved = false;
     pthread_mutex_lock(&g_lock);
     struct slot *s = lookup(id);
     if (s && id) {
         s->text = text;
-        if (ime_changed(&s->ime, ime)) {
-            queue_cb_ime(id, ime, surrounding);
-            s->ime = *ime;
+        pan = up_project_editor(s->stage, view, &ime);
+        moved = s->pan != pan;
+        s->pan = pan;
+        s->owner = view.owner;
+        s->client_w = view.client_w;
+        s->client_h = view.client_h;
+        if (ime_changed(&s->ime, &ime)) {
+            queue_cb_ime(id, &ime, surrounding);
+            s->ime = ime;
         }
         s->popup = popup;
-        s->reactive = reactive;
+        s->tracks_stage = reactive || (view.w > 0 && (ime.session || view.bottom > 0));
     }
     pthread_mutex_unlock(&g_lock);
+    if (moved) {
+        wlgpu_stream_sink_mark_dirty();
+        up_request_desktop_frame();
+    }
+    return pan;
 }
 
 int up_query(int id, enum up_field field) {
@@ -120,7 +169,7 @@ static bool enqueue(struct up_cmd value, ANativeWindow *expected) {
     struct slot *s = value.id ? lookup(value.id) : NULL;
     bool global = value.id == 0 && (value.type == UP_OUTPUT || value.type == UP_DATA ||
             value.type == UP_LAYOUT || value.type == UP_DESKTOP_FRAME ||
-            value.type == UP_DESKTOP_CURSOR || value.type == UP_DEVICE);
+            value.type == UP_DESKTOP_CURSOR || value.type == UP_DESKTOP_IME || value.type == UP_DEVICE);
     if (!cmd) error = ENOMEM;
     if (cmd && g_running && (global || (s && (!expected || s->target == expected) &&
             (value.type != UP_DISMISS || s->popup)))) {
@@ -476,7 +525,7 @@ int wl_desktop_expand_scene_cb(const int32_t *ints, const float *floats, int ncm
                 };
                 if (memcmp(&s->stage, &next, sizeof(next))) {
                     s->stage = next;
-                    if (g_running && s->reactive) stage_changed = true;
+                    if (g_running && s->tracks_stage) stage_changed = true;
                 }
             }
             int sub = iv[WLGPU_SCENE_I_SUB_TARGET];
@@ -489,10 +538,19 @@ int wl_desktop_expand_scene_cb(const int32_t *ints, const float *floats, int ncm
                 layer.kind = WLGPU_LAYER_WAYLAND_AHB;
                 layer.gw = t->gpu;
                 layer.dst_x += t->x * dx;
-                layer.dst_y += t->y * dy;
+                layer.dst_y += (t->y - s->pan) * dy;
                 layer.dst_w = t->width * dx;
                 layer.dst_h = t->height * dy;
                 if (t->popup) layer.flags &= ~(WLGPU_LAYER_FLAG_CLIP_RECT | WLGPU_LAYER_FLAG_CLIP_ROUNDED);
+                // Included popups can extend across columns. During a pan keep
+                // their vertical motion inside the work area below the WM bar.
+                if (!popup && s->pan > 0 && !(layer.flags & WLGPU_LAYER_FLAG_CLIP_RECT)) {
+                    layer.flags |= WLGPU_LAYER_FLAG_CLIP_RECT;
+                    layer.clip_x = 0;
+                    layer.clip_w = canvas_w;
+                    layer.clip_y = s->stage.y;
+                    layer.clip_h = s->stage.h;
+                }
                 wlgpu_win_ref(layer.gw);
                 out_layers[n++] = layer;
             }
@@ -513,13 +571,36 @@ struct up_stage up_stage(int id) {
     return st;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_today_honkai_oronix_WaylandServer_desktopDropPoint(
+    JNIEnv *env, jclass cls, jlong owner, jint id, jfloat x, jfloat y, jfloatArray out) {
+    (void)cls;
+    if (id <= 0 || !out || (*env)->GetArrayLength(env, out) < 4 || !wl_desktop_sink_current(owner))
+        return JNI_FALSE;
+    // Freeze the inverse scene transform now. The staged drop may arrive
+    // after a keyboard change or a horizontal scroll.
+    pthread_mutex_lock(&g_lock);
+    struct slot *s = lookup(id);
+    struct up_stage st = s ? s->stage : (struct up_stage){0};
+    bool placed = s && s->owner == owner && s->tiles && s->tiles->canvas_h > 0;
+    double pan = placed ? s->pan / s->tiles->canvas_h : 0;
+    int w = placed ? s->client_w : 0, h = placed ? s->client_h : 0;
+    pthread_mutex_unlock(&g_lock);
+    double dx = (double)x - st.x, dy = (double)y - st.y;
+    if (w <= 0 || h <= 0 || !(dx >= 0 && dx < st.w && dy >= 0 && dy < st.h)) return JNI_FALSE;
+    jfloat point[] = { dx * w / st.w, (dy / st.h + pan) * h, w, h };
+    if (point[0] >= w || point[1] >= h) return JNI_FALSE;
+    (*env)->SetFloatArrayRegion(env, out, 0, 4, point);
+    return JNI_TRUE;
+}
+
 void up_set_stage(int id, struct up_stage stage) {
     bool wake = false;
     pthread_mutex_lock(&g_lock);
     struct slot *s = lookup(id);
     if (s && id && memcmp(&s->stage, &stage, sizeof(stage))) {
         s->stage = stage;
-        wake = g_running && s->reactive;
+        wake = g_running && s->tracks_stage;
     }
     pthread_mutex_unlock(&g_lock);
     if (wake) wake_server();

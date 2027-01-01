@@ -12,3 +12,4 @@ void up_data_apply(void *payload);
 void up_data_dispose(void *payload);
 void up_data_finish(void);
 bool up_data_hovering(void);
+void up_data_cancel_hover(int id);

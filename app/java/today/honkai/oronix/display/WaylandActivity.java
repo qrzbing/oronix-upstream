@@ -88,7 +88,7 @@ public final class WaylandActivity extends Activity
         }
     }
 
-    final WaylandViewportController viewport = new WaylandViewportController(this);
+    WaylandViewportController viewport;
     final WaylandPopupController popups = new WaylandPopupController(this);
     public final WaylandImeController ime = new WaylandImeController(this);
     final WaylandInputController input = new WaylandInputController(this);
@@ -152,6 +152,10 @@ public final class WaylandActivity extends Activity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        ViewConfiguration vc = ViewConfiguration.get(this);
+        int slop = vc.getScaledTouchSlop();
+        long longPressTimeoutMs = Math.max(250L, ViewConfiguration.getLongPressTimeout());
+        viewport = new WaylandViewportController(this, slop * slop, longPressTimeoutMs);
         winId = getIntent() != null ? getIntent().getIntExtra(EXTRA_WIN_ID, -1) : -1;
         String title = winId > 0 ? WaylandServer.registerActivity(winId, this) : null;
         if (title == null) {
@@ -162,12 +166,10 @@ public final class WaylandActivity extends Activity
         updateTitle(title);
         viewport.requestHighRefreshRate();
 
-        ViewConfiguration vc = ViewConfiguration.get(this);
-        int slop = vc.getScaledTouchSlop();
         int dtSlop = vc.getScaledDoubleTapSlop();
         int kbdSlop = Math.max(slop * 2, dp(14));
-        long longPressTimeoutMs = Math.max(250L, ViewConfiguration.getLongPressTimeout());
         input.initViewConfiguration(slop * slop, dtSlop * dtSlop, longPressTimeoutMs, ViewConfiguration.getDoubleTapTimeout());
+        if (Build.VERSION.SDK_INT >= 30) input.setGuestTouchListener(viewport);
 
         root = new FrameLayout(this);
         root.setMotionEventSplittingEnabled(true);
@@ -176,6 +178,7 @@ public final class WaylandActivity extends Activity
             if (input.isTrackpadMode() && input.isFingerTouchEvent(ev)) {
                 return input.handleTouchOrMouse(0, ev);
             }
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) viewport.cancelPendingTouch();
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && winId > 0 && popups.hasPopups()
                 && !input.shouldSuppressLetterboxTouch(ev)) {
                 WaylandServer.dismissPopups(winId);
@@ -191,17 +194,14 @@ public final class WaylandActivity extends Activity
         sv.requestFocus();
         viewport.onSurfaceViewCreated(sv);
         sv.getHolder().addCallback(this);
-        sv.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP) viewport.onGuestTouchUp(ev.getY());
-            return input.handleTouchOrMouse(0, ev);
-        });
+        sv.setOnTouchListener((v, ev) -> input.handleTouchOrMouse(0, ev));
         sv.setOnGenericMotionListener((v, ev) -> input.handleGenericMotion(0, ev));
         sv.setOnCapturedPointerListener((v, ev) -> input.handleCapturedPointer(ev));
         sv.setOnDragListener((v, ev) -> handleDrag(ev));
         sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) ->
             viewport.onSurfaceLayoutChanged(l, t, r, b, ol, ot, or2, ob));
         root.addView(sv, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         dropOverlay = new View(this);
         GradientDrawable dropBg = new GradientDrawable();
@@ -213,7 +213,7 @@ public final class WaylandActivity extends Activity
         dropOverlay.setFocusable(false);
         dropOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         root.addView(dropOverlay, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         viewport.syncViewportLayout(false);
         ime.attachManualImeButton(root, kbdSlop * kbdSlop);
@@ -309,6 +309,7 @@ public final class WaylandActivity extends Activity
             WaylandServer.syncClipboardFromAndroid(this);
         } else {
             input.onWindowFocusLost();
+            viewport.clearTouch();
         }
         // An IME dialog or the notification shade must not end the guest's text input. onPause does.
         if (winId > 0 && hasFocus) WaylandServer.setFocus(winId, true);
@@ -406,6 +407,7 @@ public final class WaylandActivity extends Activity
         handoffPending = false;
         closedByServer = true;
         viewport.cancelPendingReattach();
+        viewport.clearTouch();
         if (vsyncScheduled) {
             Choreographer.getInstance().removeFrameCallback(frameCb);
             vsyncScheduled = false;
@@ -449,6 +451,7 @@ public final class WaylandActivity extends Activity
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         viewport.cancelPendingReattach();
+        viewport.clearTouch();
         input.onSurfaceDestroyed();
         Surface surf = holder != null ? holder.getSurface() : null;
         if (winId > 0 && !detachedForProjection && surf != null) {
@@ -464,8 +467,9 @@ public final class WaylandActivity extends Activity
     @Override public void onHostPopupClose(int id, int popupId) { if (id == winId) closePopup(popupId); }
     @Override public void onHostEditorChanged(int id, ImeEditor editor) {
         if (id != winId) return;
-        ime.onEditorChanged(editor);
+        // The first immediate cursor report must already include this editor's pan.
         viewport.onEditorChanged(editor);
+        ime.onEditorChanged(editor);
     }
     @Override public void onHostPointerLockChanged(int id, boolean locked) { if (id == winId) onPointerLockChanged(locked); }
 

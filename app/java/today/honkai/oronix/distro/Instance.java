@@ -16,7 +16,6 @@ import today.honkai.oronix.core.GuestPathResolver;
 import today.honkai.oronix.core.PrefsStore;
 import today.honkai.oronix.display.ViewportLayoutLogic;
 import today.honkai.oronix.gpu.GpuDriverStore;
-import today.honkai.oronix.input.ImePolicyLogic;
 
 public final class Instance {
     public static final class AppOverride {
@@ -26,7 +25,6 @@ public final class Instance {
         public Boolean compatSandbox;  /* null = inherit instance */
         public int scale120;           /* 0 = inherit instance/system */
         public String orientation = ""; /* "" | landscape | portrait */
-        public String imeMode = "";     /* "" = inherit global | pan | resize | overlay */
         public boolean disableAutoIme;
         public String backMode = "";    /* "" = inherit global | esc | nav_back | background | double_close | ignore */
         public String windowSize = "";  /* "" = fullscreen | WxH | WxH@fit | client | client@fit */
@@ -38,7 +36,6 @@ public final class Instance {
                 && (extraEnv == null || extraEnv.trim().isEmpty())
                 && compatGlycin == null && compatSandbox == null
                 && scale120 <= 0 && (orientation == null || orientation.isEmpty())
-                && (imeMode == null || imeMode.isEmpty())
                 && !disableAutoIme
                 && (backMode == null || backMode.isEmpty())
                 && (windowSize == null || windowSize.isEmpty())
@@ -54,7 +51,6 @@ public final class Instance {
             if (compatSandbox != null) o.put("compatSandbox", compatSandbox.booleanValue());
             if (scale120 > 0) o.put("scale120", ViewportLayoutLogic.clampScale120(scale120));
             if (orientation != null && !orientation.isEmpty()) o.put("orientation", orientation);
-            if (imeMode != null && !imeMode.isEmpty()) o.put("imeMode", imeMode);
             if (disableAutoIme) o.put("disableAutoIme", true);
             if (backMode != null && !backMode.isEmpty()) o.put("backMode", backMode);
             String ws = ViewportLayoutLogic.normalizeWindowSize(windowSize);
@@ -72,7 +68,6 @@ public final class Instance {
             if (o.has("compatSandbox") && !o.isNull("compatSandbox")) ov.compatSandbox = o.optBoolean("compatSandbox");
             ov.scale120 = ViewportLayoutLogic.clampScale120(o.optInt("scale120", 0));
             ov.orientation = ViewportLayoutLogic.normalizeOrientation(o.optString("orientation", ""));
-            ov.imeMode = ImePolicyLogic.normalizeImeModeOverride(o.optString("imeMode", ""));
             ov.disableAutoIme = o.optBoolean("disableAutoIme", false);
             ov.backMode = ViewportLayoutLogic.normalizeBackModeOverride(o.optString("backMode", ""));
             ov.windowSize = ViewportLayoutLogic.normalizeWindowSize(o.optString("windowSize", ""));
@@ -243,11 +238,6 @@ public final class Instance {
         return (ov != null && ov.orientation != null) ? ov.orientation : "";
     }
 
-    public String effectiveAppImeModeOverride(String appKey) {
-        AppOverride ov = appKey != null ? appOverrides.get(appKey) : null;
-        return ov != null ? ImePolicyLogic.normalizeImeModeOverride(ov.imeMode) : "";
-    }
-
     public boolean isAppAutoImeDisabled(String appKey) {
         AppOverride ov = appKey != null ? appOverrides.get(appKey) : null;
         return ov != null && ov.disableAutoIme;
@@ -369,7 +359,9 @@ public final class Instance {
             while (it.hasNext()) {
                 String k = it.next();
                 JSONObject vo = ovs.optJSONObject(k);
-                if (vo != null) inst.appOverrides.put(k, AppOverride.fromJson(vo));
+                if (vo == null) continue;
+                AppOverride ov = AppOverride.fromJson(vo);
+                if (!ov.isEmpty()) inst.appOverrides.put(k, ov);
             }
         }
         JSONArray ca = o.optJSONArray("customApps");

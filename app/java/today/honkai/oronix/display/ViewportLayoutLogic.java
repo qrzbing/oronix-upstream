@@ -169,14 +169,19 @@ public final class ViewportLayoutLogic {
 
     /**
      * Keep the caret, plus a margin below it, above the keyboard without changing the client
-     * canvas. The view's bottom edge never rises above the keyboard.
+     * canvas. Stop at the safe top even if a tall caret or the margin cannot fit.
+     * The view's bottom edge never rises above the keyboard.
      */
-    static int imePan(int rootHeight, int imeBottom, int viewTop, int viewHeight, int y, int height, int margin) {
-        if (imeBottom <= 0 || imeBottom >= rootHeight || y < 0 || y >= viewHeight) return 0;
+    static int imePan(int rootHeight, int imeBottom, int safeTop, int viewTop, int viewHeight,
+                      int y, int height, int margin) {
+        if (imeBottom <= 0 || imeBottom >= rootHeight || y < 0 || y >= viewHeight || height < 0) return 0;
         int visibleBottom = rootHeight - imeBottom;
-        int caretBottom = y + Math.min(Math.max(height, 0), viewHeight - y);
-        int covered = viewTop + viewHeight - visibleBottom;
-        return Math.max(0, Math.min(covered, viewTop + caretBottom + margin - visibleBottom));
+        if (visibleBottom <= safeTop) return 0;
+        long caretTop = (long) viewTop + y;
+        long caretBottom = caretTop + Math.min(height, viewHeight - y);
+        long covered = (long) viewTop + viewHeight - visibleBottom;
+        long maxLift = Math.min(covered, caretTop - safeTop);
+        return (int) Math.max(0, Math.min(maxLift, caretBottom + margin - visibleBottom));
     }
 
     static ViewportLayout computeViewportLayout(ViewportSpec spec, int availW, int availH,

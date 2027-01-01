@@ -15,6 +15,7 @@
 #include "text-input-unstable-v3-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "host.h"
+#include "oronix_wm_proto.h"
 
 enum { MAXIMIZED = 1u << XDG_TOPLEVEL_STATE_MAXIMIZED, FULLSCREEN = 1u << XDG_TOPLEVEL_STATE_FULLSCREEN };
 
@@ -25,7 +26,7 @@ struct client {
     struct zwp_text_input_manager_v3 *text;
     int downs, cancelled, popup_configured;
     uint32_t mode;
-    wl_fixed_t touch_x, touch_y;
+    wl_fixed_t touch_x, touch_y, pointer_x, pointer_y;
     struct wl_compositor *compositor;
     struct wl_shm *shm;
     struct zwp_linux_dmabuf_v1 *dma;
@@ -576,6 +577,123 @@ static void editor_snapshots(struct client *c) {
     host_bind(320, 200, 120);
 }
 
+static void touch_up(void *data, struct wl_touch *touch, uint32_t serial, uint32_t ms, int id) {
+    (void)data; (void)touch; (void)serial; (void)ms; (void)id;
+}
+
+static void pointer_motion(void *data, struct wl_pointer *ptr, uint32_t ms, wl_fixed_t x, wl_fixed_t y) {
+    (void)ptr; (void)ms;
+    struct client *c = data;
+    c->pointer_x = x;
+    c->pointer_y = y;
+}
+
+static void pointer_enter(void *data, struct wl_pointer *ptr, uint32_t serial, struct wl_surface *surface,
+                          wl_fixed_t x, wl_fixed_t y) {
+    (void)surface;
+    pointer_motion(data, ptr, serial, x, y);
+}
+
+static void pointer_frame(void *data, struct wl_pointer *ptr) { (void)data; (void)ptr; }
+static void pointer_leave(void *data, struct wl_pointer *ptr, uint32_t serial, struct wl_surface *surface) {
+    (void)data; (void)ptr; (void)serial; (void)surface;
+}
+
+static void desktop_pan(struct client *c, struct xdg_surface *parent) {
+    static const struct wl_touch_listener events = { .down = touch_down, .up = touch_up, .cancel = touch_cancel, .frame = touch_frame };
+    static const struct wl_pointer_listener pointer = {
+        .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion, .frame = pointer_frame
+    };
+    struct wl_touch *touch = wl_seat_get_touch(c->seat);
+    wl_touch_add_listener(touch, &events, c);
+    struct wl_pointer *ptr = wl_seat_get_pointer(c->seat);
+    wl_pointer_add_listener(ptr, &pointer, c);
+    struct zwp_text_input_v3 *ti = zwp_text_input_manager_v3_get_text_input(c->text, c->seat);
+    host_focus();
+    host_desktop_panel(0);
+    sync_client(c);
+    zwp_text_input_v3_enable(ti);
+    zwp_text_input_v3_set_cursor_rectangle(ti, 140, 155, 2, 18);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    struct ime_snapshot ime = host_wait_editor(4, 1, NULL);
+    assert(ime.x == 440 && ime.y == 255);
+    int before = c->configures;
+    // Only presentation changes. The client, editor session, serial and
+    // logical input location all stay fixed, including at non-unit scale.
+    const struct { int h, inset; float lift; } cases[] = {
+        {200, 180, 65}, {200, 220, 105}, {200, 0, 0}, {100, 240, 38.5f}, {300, 144, 115.5f}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int h = cases[i].h;
+        float scale = h / 200.f, lift = cases[i].lift;
+        if (h != 200) {
+            host_desktop_place(80, 100, h * 8 / 5, h);
+            ime = host_wait_editor(4, 1, NULL);
+            assert(ime.y == 100 + (155 * h + 100) / 200);
+        }
+        host_desktop_panel(cases[i].inset);
+        ime = host_wait_editor(4, 1, NULL);
+        assert(ime.x == (h == 200 ? 300 : 80) + 140 * scale && ime.y == 100 + 155 * scale - lift);
+        assert(ime.height == 18 * scale && ime.logical_height == 18);
+        host_desktop_expect_pan(lift, h);
+        int downs = c->downs;
+        host_desktop_point(140, 155 - lift / scale, ORWM_TOUCH_DOWN, 1);
+        while (c->downs == downs) assert(wl_display_dispatch(c->display) >= 0);
+        assert(c->touch_x == wl_fixed_from_int(140) && c->touch_y == wl_fixed_from_int(155));
+        assert(c->pointer_x == c->touch_x && c->pointer_y == c->touch_y);
+        host_desktop_point(0, 0, ORWM_TOUCH_CANCEL, 40);
+        if (h != 200) {
+            host_desktop_panel(0);
+            ime = host_wait_editor(4, 1, NULL);
+            assert(ime.y == 100 + (155 * h + 100) / 200);
+        }
+        sync_client(c);
+        assert(c->configures == before);
+    }
+    zwp_text_input_v3_disable(ti);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    host_wait_editor(0, 0, NULL);
+    zwp_text_input_v3_destroy(ti);
+    // A fixed-size client commits half the column size. Use the actual
+    // surface size when mapping both a click and a touch back to it.
+    host_desktop_place(300, 100, 320, 200);
+    xdg_surface_set_window_geometry(parent, 0, 0, 160, 100);
+    shm_commit(c, c->surface, 160, 100);
+    host_desktop_point(140, 160, ORWM_TOUCH_DOWN, 12);
+    host_desktop_point(140, 160, ORWM_TOUCH_UP, 15);
+    host_desktop_fallback(0, 12); // actual DOWN forwarded by the WM
+    sync_client(c);
+    sync_client(c);
+    host_desktop_expect_pan(52, 200);
+    int downs = c->downs;
+    host_desktop_point(140, 104, ORWM_TOUCH_DOWN, 32);
+    while (c->downs == downs) assert(wl_display_dispatch(c->display) >= 0);
+    assert(c->touch_x == wl_fixed_from_int(70) && c->touch_y == wl_fixed_from_int(78));
+    assert(c->pointer_x == c->touch_x && c->pointer_y == c->touch_y);
+    host_desktop_point(0, 0, ORWM_TOUCH_CANCEL, 40);
+    host_desktop_fallback(4, 12); // a delayed tap for the disabled editor
+    sync_client(c);
+    sync_client(c);
+    host_desktop_expect_pan(0, 200);
+    // During scrolling the WM can return DOWN after Android has already
+    // confirmed the tap and shown the keyboard. Match the event in either order.
+    host_desktop_fallback(0, 98);
+    sync_client(c);
+    host_desktop_point(140, 160, ORWM_TOUCH_DOWN, 98);
+    host_desktop_point(140, 160, ORWM_TOUCH_UP, 100);
+    sync_client(c);
+    sync_client(c);
+    host_desktop_expect_pan(52, 200);
+    host_desktop_panel(0);
+    xdg_surface_set_window_geometry(parent, 0, 0, 320, 200);
+    shm_commit(c, c->surface, 320, 200);
+    assert(before == c->configures);
+    wl_touch_release(touch);
+    wl_pointer_release(ptr);
+}
+
 static void transitions(struct client *c, struct xdg_surface *parent, struct xdg_toplevel *top) {
     static const struct wl_touch_listener events = { .down = touch_down, .cancel = touch_cancel, .frame = touch_frame };
     static const struct xdg_surface_listener config = { popup_ack };
@@ -652,7 +770,8 @@ static void transitions(struct client *c, struct xdg_surface *parent, struct xdg
     static const struct xdg_popup_listener xp_l = {
         probe_popup_cfg, probe_popup_done, probe_popup_repositioned,
     };
-    host_desktop_place(300, 100);
+    host_desktop_place(300, 100, 320, 200);
+    desktop_pan(c, parent);
     struct popup_probe pd = { .c = c };
     struct wl_surface *sd = wl_compositor_create_surface(c->compositor);
     struct xdg_surface *xsd = xdg_wm_base_get_xdg_surface(c->wm, sd);
@@ -667,19 +786,40 @@ static void transitions(struct client *c, struct xdg_surface *parent, struct xdg
     wait_probe_cfg(&pd, 1);
     assert(pd.x == 280 && pd.y == 80 && pd.w == 60 && pd.h == 40 && pd.token == 0);
     // Move after configure, before the first mapped commit exposes current.reactive.
-    host_desktop_place(350, 100);
+    host_desktop_place(350, 100, 320, 200);
     shm_commit(c, sd, 60, 40);
     host_wait_popup(1);
     sync_client(c);
     assert(pd.configured == 2 && pd.x == 230);
 
+    // A reactive popup follows its parent visually without changing its layout bounds.
+    struct zwp_text_input_v3 *ti = zwp_text_input_manager_v3_get_text_input(c->text, c->seat);
+    zwp_text_input_v3_enable(ti);
+    zwp_text_input_v3_set_cursor_rectangle(ti, 140, 155, 2, 18);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    host_wait_editor(5, 1, NULL);
+    int before = c->configures;
+    host_desktop_panel(180);
+    assert(host_wait_editor(5, 1, NULL).y == 190);
+    host_desktop_expect_pan(65, 200);
+    host_desktop_panel(0);
+    assert(host_wait_editor(5, 1, NULL).y == 255);
+    sync_client(c);
+    assert(c->configures == before && !pd.done && pd.configured == 2);
+    zwp_text_input_v3_disable(ti);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    host_wait_editor(0, 0, NULL);
+    zwp_text_input_v3_destroy(ti);
+
     // Moving desktop window left gives room; reactive popup slides back out without repositioned.
-    host_desktop_place(100, 100);
+    host_desktop_place(100, 100, 320, 200);
     wait_probe_cfg(&pd, 3);
     assert(pd.x == 320 && pd.y == 80 && pd.token == 0);
 
     // Offscreen left desktop window (dst_x=-80) constrains left-anchored popup into visible canvas.
-    host_desktop_place(-80, 100);
+    host_desktop_place(-80, 100, 320, 200);
     struct xdg_positioner *posd2 = make_pos(c->wm, 0, 0, 320, 200, 60, 40,
         XDG_POSITIONER_ANCHOR_LEFT, XDG_POSITIONER_GRAVITY_LEFT,
         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X, 1);

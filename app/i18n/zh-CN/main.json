@@ -134,8 +134,6 @@
   "main.set_host_turnip": "宿主 GPU 驱动",
   "main.set_hud": "性能浮窗",
   "main.set_hud_sub": "窗口角落显示渲染路径与帧率",
-  "main.set_ime_mode": "输入法",
-  "main.set_ime_mode_sub": "软键盘弹出时光标避让、压缩窗口或悬浮覆盖",
   "main.set_input_controls": "输入与控制",
   "main.set_input_controls_sub": "触控/触控板、修饰键条与三指中键",
   "main.set_keybindings": "实体键盘",

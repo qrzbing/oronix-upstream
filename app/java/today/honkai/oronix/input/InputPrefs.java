@@ -2,8 +2,6 @@ package today.honkai.oronix.input;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import today.honkai.oronix.I18n;
-import today.honkai.oronix.S;
 import today.honkai.oronix.core.PrefsStore;
 
 /** IME, keybinding, KeyBridge and graphics tablet preferences. */
@@ -12,24 +10,6 @@ public final class InputPrefs {
     private static volatile KeybindingLogic.Config cachedKeybindings;
 
     private InputPrefs() {}
-
-    public static String getImeMode(Context ctx) {
-        return ImePolicyLogic.normalizeImeMode(
-            PrefsStore.prefs(ctx).getString(PrefsStore.KEY_IME_MODE, ImePolicyLogic.IME_MODE_PAN));
-    }
-
-    public static void setImeMode(Context ctx, String v) {
-        PrefsStore.prefs(ctx).edit().putString(
-            PrefsStore.KEY_IME_MODE, ImePolicyLogic.normalizeImeMode(v)).apply();
-    }
-
-    public static String imeModeLabel(String mode) {
-        switch (ImePolicyLogic.normalizeImeMode(mode)) {
-            case ImePolicyLogic.IME_MODE_RESIZE: return I18n.t(S.distro_ime_resize);
-            case ImePolicyLogic.IME_MODE_OVERLAY: return I18n.t(S.distro_ime_overlay);
-            default: return I18n.t(S.distro_ime_pan);
-        }
-    }
 
     public static boolean isImeDebugHudEnabled(Context ctx) {
         return PrefsStore.prefs(ctx).getBoolean(PrefsStore.KEY_IME_DEBUG_HUD, false);

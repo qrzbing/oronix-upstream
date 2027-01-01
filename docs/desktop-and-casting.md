@@ -55,7 +55,7 @@ For the full list of implemented Wayland protocols, see [Architecture](./archite
 
 ### IME, Keyboard Shortcuts, Modifier Rail, HUD & Back Navigation
 
-- **Wayland CJK / Unicode IME**. Rootless windows default to **Pan to Cursor** to keep the Linux window size stable. **Settings → Soft Keyboard** also offers **Floating Overlay** and **Resize Window**. Long-press an app card to change its layout or automatic keyboard behavior.
+- **Wayland CJK / Unicode IME**. Rootless windows and the updated Niri desktop pan to reveal the text cursor without resizing Linux windows. Long-press an app card to control automatic keyboard opening. See [Keyboard and IME](keyboard-and-ime.md).
 - **Hardware Keyboard & Shortcuts** (**Settings → Hardware Keyboard & Shortcuts**, zero extra permissions):
   - Choose local **Physical Keyboard Input (Local / Desktop / XR)** mode (**Android IME Bridge (Default)** vs. **Direct Passthrough (Desktop / XR)**), and under **Android IME Bridge** optionally enable the single-screen **Android IME Window with Physical Keyboard** policy (**Hidden (Default)** / **Floating Button (Manual On-Demand)** / **Auto-Follow Text Input (Candidate Bar)**) so IMEs with compact hardware candidate bars (e.g., Gboard) can display candidates without blind typing.
   - Customize **Unlock Pointer** (default `Ctrl+Alt+G`), **Cycle External Windows** (default `Alt+Tab`, with `Shift` reverse cycling and safe presets such as ``Alt+` `` / `Ctrl+Alt+Tab`), **Toggle Start Menu** (default `Ctrl+Alt+Space`), and **Toggle Android IME** (default disabled; presets `Ctrl+Alt+K` / `I` / `O`) live across all open windows and external displays.

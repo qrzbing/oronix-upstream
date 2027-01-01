@@ -5,7 +5,7 @@
 
 struct window;
 struct up_view {
-    int id, w, h, scale;
+    int id, w, h, scale, logical_w, logical_h;
     // Root surface (0,0) in target pixels and pixels per surface unit.
     double ox, oy, dx, dy;
     ANativeWindow *target;

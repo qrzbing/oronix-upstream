@@ -15,6 +15,7 @@ import today.honkai.oronix.I18n;
 import today.honkai.oronix.S;
 import today.honkai.oronix.WaylandServer;
 import today.honkai.oronix.core.PrefsStore;
+import today.honkai.oronix.display.ImePan;
 
 /**
  * Coordinates pointer/touch/stylus, keyboard, and optional floating modifier rail controllers
@@ -22,6 +23,12 @@ import today.honkai.oronix.core.PrefsStore;
  * preserving a single-entry-point API for callers.
  */
 public final class WaylandInputController {
+    /** Single-finger input routed to the guest canvas, after palm and gesture filtering. */
+    public interface GuestTouchListener {
+        void onGuestTouch(MotionEvent event);
+        void cancelPendingTouch();
+    }
+
     public interface Host {
         Context getHostContext();
         int getActiveWinId();
@@ -206,6 +213,7 @@ public final class WaylandInputController {
             return host.getKeyBridgeAnchorView();
         }
         @Override public boolean onBridgedKeyEvent(KeyEvent ev, boolean syntheticRelease) {
+            if (!syntheticRelease) cancelTouchOnNavigation(ev);
             return keyboard.dispatchBridgedKeyEvent(ev, syntheticRelease);
         }
         @Override public void onKeyBridgeDisconnected() {
@@ -222,6 +230,29 @@ public final class WaylandInputController {
 
     public void initViewConfiguration(int touchSlopSq, int doubleTapSlopSq, long longPressTimeoutMs, long doubleTapTimeoutMs) {
         pointer.initViewConfiguration(touchSlopSq, doubleTapSlopSq, longPressTimeoutMs, doubleTapTimeoutMs);
+    }
+
+    public void setGuestTouchListener(GuestTouchListener listener) {
+        pointer.guestTouchListener = listener;
+    }
+
+    /** Both hosts feed only direct guest taps here. A panel may open before UP. */
+    public boolean trackImeTouch(ImePan pan, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            pan.onDown(host.getActiveWinId(), host.getImeController().getEditor(),
+                event.getX(), event.getY(), event.getDownTime());
+        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+            for (int i = 0; i < event.getHistorySize(); i++) {
+                pan.onMotion(event.getHistoricalX(i), event.getHistoricalY(i));
+            }
+            pan.onMotion(event.getX(), event.getY());
+            return action == MotionEvent.ACTION_UP && pan.onUp(event.getDownTime(), event.getEventTime())
+                && pan.imeBottom() > 0;
+        } else {
+            pan.cancelPendingTouch();
+        }
+        return false;
     }
 
     public void attachModifierRail(FrameLayout root) {
@@ -431,10 +462,28 @@ public final class WaylandInputController {
     }
 
     public boolean dispatchKeyEventPreIme(KeyEvent ev) {
+        cancelTouchOnNavigation(ev);
         return keyboard.dispatchKeyEventPreIme(ev);
     }
 
     public boolean dispatchKeyEvent(KeyEvent ev) {
+        cancelTouchOnNavigation(ev);
         return keyboard.dispatchKeyEvent(ev);
+    }
+
+    private void cancelTouchOnNavigation(KeyEvent ev) {
+        if (ev == null || ev.getAction() != KeyEvent.ACTION_DOWN) return;
+        switch (ev.getKeyCode()) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_PAGE_UP:
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+            case KeyEvent.KEYCODE_MOVE_HOME:
+            case KeyEvent.KEYCODE_MOVE_END:
+            case KeyEvent.KEYCODE_TAB:
+                pointer.cancelPendingTouch();
+        }
     }
 }

@@ -3,6 +3,7 @@
 #include "wl_test_harness.h"
 #include "host.h"
 #include "upstream/host.h"
+#include "oronix_wm_proto.h"
 #include <assert.h>
 #include <semaphore.h>
 #include <sys/eventfd.h>
@@ -236,20 +237,54 @@ void host_desktop(void) {
     JNI(DesktopVsync)(ENV, host.token, 123456789);
 }
 
-void host_desktop_place(int x, int y) {
+void host_desktop_place(int x, int y, int width, int height) {
     int32_t ints[WLGPU_SCENE_INT_STRIDE] = {0};
     float floats[WLGPU_SCENE_FLOAT_STRIDE] = {0};
     ints[WLGPU_SCENE_I_TYPE] = WLGPU_SCENE_TYPE_WAYLAND_WINDOW;
     ints[WLGPU_SCENE_I_TARGET_ID] = host.id;
-    ints[WLGPU_SCENE_I_FLAGS] = WLGPU_SCENE_FLAG_INCLUDE_POPUPS;
-    floats[WLGPU_SCENE_F_DST_X] = (float)x;
-    floats[WLGPU_SCENE_F_DST_Y] = (float)y;
-    floats[WLGPU_SCENE_F_DST_W] = 320.0f;
-    floats[WLGPU_SCENE_F_DST_H] = 200.0f;
+    ints[WLGPU_SCENE_I_FLAGS] = WLGPU_SCENE_FLAG_INCLUDE_POPUPS | WLGPU_SCENE_FLAG_CLIP_RECT;
+    floats[WLGPU_SCENE_F_DST_X] = floats[WLGPU_SCENE_F_CLIP_X] = x;
+    floats[WLGPU_SCENE_F_DST_Y] = floats[WLGPU_SCENE_F_CLIP_Y] = y;
+    floats[WLGPU_SCENE_F_DST_W] = floats[WLGPU_SCENE_F_CLIP_W] = width;
+    floats[WLGPU_SCENE_F_DST_H] = floats[WLGPU_SCENE_F_CLIP_H] = height;
     floats[WLGPU_SCENE_F_ALPHA] = 1.0f;
     int before = __atomic_load_n(&g_wl_gpu.desk_comp_frame_count, __ATOMIC_ACQUIRE);
     assert(wl_desktop_submit_scene_c(host.token, ints, floats, 1, 0xff000000u, (uint32_t)(before + 1)));
     assert(wl_test_wait_desk_frames(before + 1, 1000));
+}
+
+void host_desktop_panel(int inset) {
+    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token, host.id, inset, 12, 0, -1);
+    // A late callback for a retired surface cannot move the new one.
+    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token + 1, host.id, 120, 12, 0, -1);
+}
+
+void host_desktop_fallback(int session, int64_t tap_ms) {
+    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token, host.id, 180, 12, session, tap_ms);
+}
+
+void host_desktop_expect_pan(float lift, int height) {
+    // An idle WM submits no new scene in response to the keyboard.
+    int before = __atomic_load_n(&g_wl_gpu.desk_comp_frame_count, __ATOMIC_ACQUIRE);
+    JNI(DesktopVsync)(ENV, host.token, 222222222);
+    assert(wl_test_wait_desk_frames(before + 1, 1000));
+    const struct wlgpu_comp_layer *a = g_wl_gpu.desk_last_layers;
+    assert(a->dst_y == 100 - lift && a->dst_h == height);
+    assert((a->flags & WLGPU_LAYER_FLAG_CLIP_RECT) && a->clip_y == 100 && a->clip_h == height);
+    struct wl_test_float_array out = { .len = 4 };
+    float x = a->dst_x + 140 * a->dst_w / 320, y = a->dst_y + 155 * a->dst_h / 200;
+    assert(Java_today_honkai_oronix_WaylandServer_desktopDropPoint(
+        ENV, host.token, host.id, x, y, (jfloatArray)&out));
+    assert(out.data[0] == 140 * out.data[2] / 320 && out.data[1] == 155 * out.data[3] / 200);
+    assert(out.data[2] > 0 && out.data[3] > 0);
+    assert(!Java_today_honkai_oronix_WaylandServer_desktopDropPoint(
+        ENV, host.token, host.id, x, 99, (jfloatArray)&out));
+}
+
+void host_desktop_point(float x, float y, int action, uint32_t ms) {
+    if (action == ORWM_TOUCH_DOWN)
+        wl_input_route_pointer_logical_c(host.id, 0, ORWM_PTR_MOTION, 10, x, y, 0);
+    wl_input_route_touch_logical_c(host.id, 0, action, ms, 1, x, y);
 }
 
 void host_wait_damage(void) {

@@ -438,7 +438,14 @@ void up_device_apply(struct up_devices *d, struct up_device_state *st, const str
     struct wlr_seat *seat = d->input->seat;
     if (!st->positioned) position(st, v, v->w/2., v->h/2.);
     double dx = v->dx, dy = v->dy;
-    double x = e->logical ? e->x * dx : e->x, y = e->logical ? e->y * dy : e->y;
+    // The WM reports coordinates in its configured column. An application
+    // may commit different dimensions. Only up_locate inverts the client view.
+    double x = e->x, y = e->y;
+    if (e->logical) {
+        if (v->logical_w <= 0 || v->logical_h <= 0) return;
+        x *= (double)v->w / v->logical_w;
+        y *= (double)v->h / v->logical_h;
+    }
     switch (e->type) {
     case DEV_TOUCH: touch(seat, v, e, x, y); return;
     case DEV_TABLET: tablet(d, st, v, e); return;

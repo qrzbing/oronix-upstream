@@ -19,7 +19,6 @@ public final class SettingsSearchLogic {
     public static final String TARGET_EXT_DISPLAY = "ext_display";
     public static final String TARGET_INPUT_CONTROLS = "input_controls";
     public static final String TARGET_KEYBINDINGS = "keybindings";
-    public static final String TARGET_IME_MODE = "ime_mode";
     public static final String TARGET_BACK_MODE = "back_mode";
     public static final String TARGET_GAMEPAD = "gamepad";
     public static final String TARGET_BINDS = "binds";
@@ -268,10 +267,6 @@ public final class SettingsSearchLogic {
             TARGET_KEYBINDINGS, secInput, I18n.t(S.main_set_keybindings),
             I18n.t(S.main_set_keybindings_short),
             "hardware physical keyboard keybinding shortcuts hotkey remap capslock esc super win ctrl alt unlock pointer keybridge 实体键盘 物理键盘 键盘 快捷键 热键 组合键 改键 重映射 解锁鼠标 开始菜单"));
-        entries.add(new Entry(
-            TARGET_IME_MODE, secInput, I18n.t(S.main_set_ime_mode),
-            I18n.t(S.main_set_ime_mode_sub),
-            "ime soft keyboard on-screen virtual pan to cursor caret resize overlay layout 软键盘 屏幕键盘 输入法 光标避让 平移 压缩窗口 悬浮覆盖"));
         entries.add(new Entry(
             TARGET_BACK_MODE, secInput, I18n.t(S.main_set_back_mode),
             I18n.t(S.main_set_back_mode_sub),

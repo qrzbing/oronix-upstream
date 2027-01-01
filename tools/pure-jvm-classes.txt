@@ -29,6 +29,7 @@ app/java/today/honkai/oronix/desktop/DesktopWmLogic.java
 app/java/today/honkai/oronix/display/DesktopHostSlot.java
 app/java/today/honkai/oronix/display/ExternalDisplayLogic.java
 app/java/today/honkai/oronix/display/HudLogic.java
+app/java/today/honkai/oronix/display/ImePan.java
 app/java/today/honkai/oronix/display/ViewportLayoutLogic.java
 app/java/today/honkai/oronix/display/WindowTaskMatcher.java
 app/java/today/honkai/oronix/distro/AppCompatLogic.java

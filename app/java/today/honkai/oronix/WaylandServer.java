@@ -659,6 +659,11 @@ public final class WaylandServer {
         if (visibleOnMain() && ownerToken > 0L) nativeDesktopVsync(ownerToken, frameTimeNanos);
     }
 
+    /** A live desktop sink owns both the occlusion and the scene coordinate space. */
+    public static native void desktopImeViewport(long ownerToken, int targetWinId, int bottom, int margin,
+                                                  int tapSession, long tapTimeMs);
+    public static native boolean desktopDropPoint(long ownerToken, int winId, float x, float y, float[] out);
+
     public static void desktopUpdateCursor(long ownerToken, int targetWinId,
                                            float canvasXPx, float canvasYPx,
                                            int cursorShape, boolean visible) {

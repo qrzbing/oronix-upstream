@@ -172,11 +172,10 @@ public final class DndBridge {
     /**
      * Prunes older staged batches (preserving {@code stageDir}), builds file drop payloads
      * (including dual {@code text/uri-list} + {@code image/*} offer for single image drops),
-     * and delivers synchronously to a Wayland or X11 window.
+     * and delivers to a desktop Wayland or X11 window at the original client coordinates.
      */
     public static boolean deliverStagedDrop(String instId, int winId, boolean isX11,
                                             String title, String appId,
-                                            float waylandPx, float waylandPy,
                                             float logicalX, float logicalY, int logicalW, int logicalH,
                                             File dndRoot, File stageDir,
                                             List<File> hostFiles, List<String> guestPaths, List<String> rawMimes) {
@@ -210,7 +209,7 @@ public final class DndBridge {
             int lh = logicalH > 0 ? logicalH : 720;
             return X11DndBridge.performDrop(socks, title, appId, logicalX, logicalY, lw, lh, entries);
         }
-        return WaylandServer.dndDrop(winId, waylandPx, waylandPy, entries);
+        return WaylandServer.dndDrop(winId, logicalX, logicalY, entries);
     }
 
     private static boolean isSafeRegularChild(File file, File parentDir) {

@@ -87,7 +87,7 @@ public final class SettingsSearchLogicTest {
         check(multiNarrow.size() == 1 && "kw".equals(multiNarrow.get(0).targetId), "multi-token AND narrows to single entry");
         check(SettingsSearchLogic.search("zink nonexistent", synthetic).isEmpty(), "unmatched token rejects entry");
 
-        /* 8. Default catalog coverage (all 35 active targets + legacy constants + api31Plus/api33Plus gating) */
+        /* 8. Default catalog coverage (all active targets + legacy constants + api31Plus/api33Plus gating) */
         File i18nDir = new File("build/i18n-assets/i18n");
         check(i18nDir.isDirectory(), "compiled i18n assets exist");
         I18n.initFromDirectory(i18nDir, "zh-CN", Locale.SIMPLIFIED_CHINESE);
@@ -101,7 +101,7 @@ public final class SettingsSearchLogicTest {
             && "host_turnip".equals(SettingsSearchLogic.TARGET_HOST_TURNIP),
             "legacy host/guest turnip target constants preserved");
 
-        Set<String> all34Targets = new HashSet<>(Arrays.asList(
+        Set<String> activeTargets = new HashSet<>(Arrays.asList(
             SettingsSearchLogic.TARGET_THEME,
             SettingsSearchLogic.TARGET_APP_LANG,
             SettingsSearchLogic.TARGET_STATUS_BAR,
@@ -109,7 +109,6 @@ public final class SettingsSearchLogicTest {
             SettingsSearchLogic.TARGET_EXT_DISPLAY,
             SettingsSearchLogic.TARGET_INPUT_CONTROLS,
             SettingsSearchLogic.TARGET_KEYBINDINGS,
-            SettingsSearchLogic.TARGET_IME_MODE,
             SettingsSearchLogic.TARGET_BACK_MODE,
             SettingsSearchLogic.TARGET_GAMEPAD,
             SettingsSearchLogic.TARGET_GPU_DRIVERS,
@@ -137,7 +136,7 @@ public final class SettingsSearchLogicTest {
             SettingsSearchLogic.TARGET_RESTART_WL,
             SettingsSearchLogic.TARGET_ABOUT
         ));
-        check(all34Targets.size() == 34, "34 distinct active target constants");
+        check(activeTargets.size() == 33, "33 distinct active target constants");
 
         Set<String> presentTargets = new HashSet<>();
         for (SettingsSearchLogic.Entry e : zhCat33) {
@@ -145,7 +144,7 @@ public final class SettingsSearchLogicTest {
                 "catalog entry has non-empty target/title/group: " + e.targetId);
             presentTargets.add(e.targetId);
         }
-        check(presentTargets.equals(all34Targets), "catalog covers all 34 active targets exactly");
+        check(presentTargets.equals(activeTargets), "catalog covers all active targets exactly");
 
         /* 9. Bilingual search verification across BOTH zh-CN and en locales */
         String[][] expectedQueries = {
@@ -156,10 +155,6 @@ public final class SettingsSearchLogicTest {
             { "shortcuts", SettingsSearchLogic.TARGET_KEYBINDINGS },
             { "热键", SettingsSearchLogic.TARGET_KEYBINDINGS },
             { "keybridge", SettingsSearchLogic.TARGET_KEYBINDINGS },
-            { "软键盘", SettingsSearchLogic.TARGET_IME_MODE },
-            { "光标避让", SettingsSearchLogic.TARGET_IME_MODE },
-            { "pan to cursor", SettingsSearchLogic.TARGET_IME_MODE },
-            { "soft keyboard", SettingsSearchLogic.TARGET_IME_MODE },
             { "zink", SettingsSearchLogic.TARGET_COMPAT },
             { "vgbm", SettingsSearchLogic.TARGET_COMPAT },
             { "glycin", SettingsSearchLogic.TARGET_COMPAT },
@@ -280,6 +275,10 @@ public final class SettingsSearchLogicTest {
             }
             for (String[] pair : expectedQueries) {
                 assertTopTarget(tag, cat, pair[0], pair[1]);
+            }
+            for (String query : new String[]{ "光标避让", "压缩窗口", "悬浮覆盖", "pan to cursor" }) {
+                check(SettingsSearchLogic.search(query, cat).isEmpty(),
+                    "[" + tag + "] removed keyboard layout query: " + query);
             }
             /* Multi-token bilingual queries */
             assertTopTarget(tag, cat, "外接 键盘", SettingsSearchLogic.TARGET_EXT_DISPLAY);

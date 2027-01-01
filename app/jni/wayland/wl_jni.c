@@ -600,6 +600,16 @@ Java_today_honkai_oronix_WaylandServer_nativeDesktopFreeOverlay(
 }
 
 JNIEXPORT void JNICALL
+Java_today_honkai_oronix_WaylandServer_desktopImeViewport(
+    JNIEnv *env, jclass cls, jlong owner, jint target, jint bottom, jint margin, jint session, jlong tapTimeMs) {
+    (void)env; (void)cls;
+    if (owner <= 0 || bottom < 0 || margin < 0) return;
+    up_post((struct up_cmd){ .type = UP_DESKTOP_IME,
+        .ime = { .owner = owner, .target = target, .bottom = bottom, .margin = margin,
+                 .tap_session = (uint32_t)session, .tap_time_ms = tapTimeMs } });
+}
+
+JNIEXPORT void JNICALL
 Java_today_honkai_oronix_WaylandServer_nativeDesktopVsync(
     JNIEnv *env, jclass cls, jlong ownerToken, jlong frameTimeNanos) {
     (void)env; (void)cls;

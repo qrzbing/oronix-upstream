@@ -47,7 +47,6 @@ import today.honkai.oronix.gpu.GpuDeviceProbe;
 import today.honkai.oronix.gpu.TurnipActivity;
 import today.honkai.oronix.gpu.TurnipLogic;
 import today.honkai.oronix.gpu.TurnipStore;
-import today.honkai.oronix.input.InputPrefs;
 import today.honkai.oronix.platform.PlatformPrefs;
 import today.honkai.oronix.platform.ReliabilityMonitor;
 import today.honkai.oronix.platform.ReliabilityUi;
@@ -1016,9 +1015,6 @@ public final class MainActivity extends OronixActivity {
             case SettingsSearchLogic.TARGET_KEYBINDINGS:
                 openSettingsSection(SettingsSectionActivity.SECTION_KEYBINDINGS);
                 break;
-            case SettingsSearchLogic.TARGET_IME_MODE:
-                openSettingsSection(SettingsSectionActivity.SECTION_IME_MODE);
-                break;
             case SettingsSearchLogic.TARGET_BACK_MODE:
                 openSettingsSection(SettingsSectionActivity.SECTION_BACK_MODE);
                 break;
@@ -1199,9 +1195,6 @@ public final class MainActivity extends OronixActivity {
                 .nav(I18n.t(S.main_set_keybindings), null,
                     SettingsSectionActivity.keybindingsSummary(this),
                     () -> openSettingsSection(SettingsSectionActivity.SECTION_KEYBINDINGS))
-                .nav(I18n.t(S.main_set_ime_mode), null,
-                    InputPrefs.imeModeLabel(InputPrefs.getImeMode(this)),
-                    () -> openSettingsSection(SettingsSectionActivity.SECTION_IME_MODE))
                 .nav(I18n.t(S.main_set_back_mode), null,
                     DisplayPrefs.backModeLabel(DisplayPrefs.getBackMode(this)),
                     () -> openSettingsSection(SettingsSectionActivity.SECTION_BACK_MODE))

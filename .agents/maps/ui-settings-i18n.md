@@ -11,7 +11,7 @@
 | --- | --- |
 | Global | Appearance, Window & Display, Input & Keyboard, Components/Drivers/Extensions, Network/Mirrors/Sources, Instance Defaults & Data, Service/Permissions/About. |
 | `SECTION_PERMISSIONS` | All Files Access, notifications, battery optimization, shortcut permissions and phantom process limit belong only here. |
-| `SECTION_IME_MODE` and `SECTION_KEYBINDINGS` | Separate soft-keyboard layout from physical keyboard mode, shortcuts, remapping and KeyBridge. |
+| `SECTION_KEYBINDINGS` | Physical keyboard mode, shortcuts, remapping and KeyBridge. Soft-keyboard panning has no layout preference. |
 | `SECTION_COMPAT` and `SECTION_ABOUT` | Put rendering, sandbox and clipboard toggles in compatibility. Put host, kernel and PID diagnostics in About. |
 | Instance | Tools, environment, graphics/display/compatibility overrides, managed base and default config updates, backup and destructive actions. Offer `${XDG_CONFIG_HOME:-$HOME/.config}/oronix/profile.sh` first for shell customization without a rebuild. |
 

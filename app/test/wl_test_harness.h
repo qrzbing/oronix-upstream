@@ -213,6 +213,10 @@ JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopFreeO
     JNIEnv *, jclass, jlong, jint);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopVsync(
     JNIEnv *, jclass, jlong, jlong);
+JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_desktopImeViewport(
+    JNIEnv *, jclass, jlong, jint, jint, jint, jint, jlong);
+JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_desktopDropPoint(
+    JNIEnv *, jclass, jlong, jint, jfloat, jfloat, jfloatArray);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopUpdateCursor(
     JNIEnv *, jclass, jlong, jint, jfloat, jfloat, jint, jboolean);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeSetAllowDataControl(

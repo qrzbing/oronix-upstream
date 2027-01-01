@@ -116,20 +116,30 @@ public final class ViewportLayoutLogicTest {
         check(sClientFit.isClientSize() && sClientFit.aspectFit && "client@fit".equals(sClientFit.toCanonicalString()),
             "parse client@fit");
 
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 2400, 1100, 24, 0) == 47,
+        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 1100, 24, 0) == 47,
             "only lift the obscured part of the caret");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 300, 1800, 750, 24, 0) == 0
-            && ViewportLayoutLogic.imePan(2400, 1323, 300, 1800, 800, 24, 0) == 47,
+        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 750, 24, 0) == 0
+            && ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 800, 24, 0) == 47,
             "pan uses the centered view's unshifted origin");
-        check(ViewportLayoutLogic.imePan(2400, 0, 0, 2400, 2300, 24, 0) == 0
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 2400, 2700, 24, 0) == 0,
+        check(ViewportLayoutLogic.imePan(2400, 0, 0, 0, 2400, 2300, 24, 0) == 0
+            && ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 2700, 24, 0) == 0,
             "keyboard hidden or stale offscreen caret restores the view");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 2400, 1000, 24, 96) == 43
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 2400, 900, 24, 96) == 0,
+        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 1000, 24, 96) == 43
+            && ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 900, 24, 96) == 0,
             "the margin keeps the caret clear of the keyboard edge");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 2400, 2390, 24, 96) == 1323
-            && ViewportLayoutLogic.imePan(2400, 1323, 300, 1800, 1790, 24, 96) == 1023,
+        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 2390, 24, 96) == 1323
+            && ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 1790, 24, 96) == 1023,
             "the view's bottom edge stays at or below the keyboard");
+        check(ViewportLayoutLogic.imePan(900, 780, 80, 80, 820, 500, 24, 96) == 500
+            && ViewportLayoutLogic.imePan(900, 780, 80, 180, 600, 320, 90, 96) == 420,
+            "sacrifice the margin before moving the caret above the safe top");
+        check(ViewportLayoutLogic.imePan(900, 820, 80, 80, 820, 500, 24, 96) == 0
+            && ViewportLayoutLogic.imePan(900, 780, 80, 0, 900, 60, 100, 96) == 0,
+            "no usable vertical space or target already above safe top");
+        check(ViewportLayoutLogic.imePan(900, 200, 0, 150, 500, 490, 20, 96) == 0
+            && ViewportLayoutLogic.imePan(900, 300, 0, 0, 900, -1, 20, 32) == 0
+            && ViewportLayoutLogic.imePan(900, 300, 0, 0, 900, 820, -1, 32) == 0,
+            "no overlap or invalid caret geometry");
 
         ViewportLayoutLogic.ViewportLayout lFull = ViewportLayoutLogic.computeViewportLayout(sFull, 3392, 2400, 800, 600, 120);
         check(lFull.fillParent && !lFull.unmaximized && lFull.viewW == 3392 && lFull.viewH == 2400

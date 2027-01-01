@@ -10,7 +10,7 @@ import android.util.DisplayMetrics;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.DisplayCutout;
-import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -24,23 +24,20 @@ import java.util.ArrayList;
 import java.util.List;
 import today.honkai.oronix.WaylandServer;
 import today.honkai.oronix.input.ImeEditor;
-import today.honkai.oronix.input.ImePolicyLogic;
+import today.honkai.oronix.input.WaylandInputController;
 
 /**
  * Manages WaylandActivity viewport sizing, surface attachment, window chrome,
  * display refresh rate, and WindowInsets distribution.
  */
-final class WaylandViewportController {
+final class WaylandViewportController implements WaylandInputController.GuestTouchListener {
     private final WaylandActivity act;
     private ViewportLayoutLogic.ViewportLayout attachedLayout;
     private boolean pendingViewportReattach = false;
     private int lastAvailW = 0, lastAvailH = 0;
     private int gestureInsetLeft = 0;
     private int gestureInsetRight = 0;
-    private int imeInsetBottom = 0;
-    private static final int IME_PAN_MARGIN_DP = 32;
-    private int touchY = -1;
-    private boolean touchIsNewest;
+    private final ImePan pan;
     private int rawCutoutLeft = 0;
     private int rawCutoutTop = 0;
     private int rawCutoutRight = 0;
@@ -117,8 +114,9 @@ final class WaylandViewportController {
         }
     };
 
-    WaylandViewportController(WaylandActivity act) {
+    WaylandViewportController(WaylandActivity act, int slopSq, long longPressMs) {
         this.act = act;
+        pan = new ImePan(slopSq, longPressMs);
     }
 
     private void onViewportReattachFrame(long frameTimeNanos) {
@@ -130,47 +128,46 @@ final class WaylandViewportController {
 
     int getGestureInsetLeft() { return gestureInsetLeft; }
     int getGestureInsetRight() { return gestureInsetRight; }
-    int getImeInsetBottom() { return imeInsetBottom; }
+    int getImeInsetBottom() { return pan.imeBottom(); }
     int getRawCutoutLeft() { return rawCutoutLeft; }
     int getRawCutoutTop() { return rawCutoutTop; }
     int getRawCutoutRight() { return rawCutoutRight; }
 
-    private String imeMode() {
-        return WindowDisplayOverrides.imeMode(act, WaylandWindowRegistry.getWindowEntry(act.winId));
+    @Override public void onGuestTouch(MotionEvent event) {
+        if (act.input.trackImeTouch(pan, event)) updateImePan();
     }
 
-    /**
-     * Chromium reports its caret only after the text changes, and terminals never do. Until the
-     * client says otherwise, the caret is where the user touched to bring the keyboard up.
-     * A touch while the keyboard is up lands on a visible spot and tells us nothing new.
-     */
-    void onGuestTouchUp(float y) {
-        if (imeInsetBottom > 0) return;
-        touchY = Math.round(y);
-        touchIsNewest = true;
+    @Override public void cancelPendingTouch() {
+        pan.cancelPendingTouch();
+    }
+
+    void clearTouch() {
+        pan.clearTouch();
+        updateImePan();
     }
 
     void onEditorChanged(ImeEditor editor) {
-        if (editor != null && editor.hasCursor()) touchIsNewest = false;
-        updateImePan();
+        pan.onEditorChanged(editor);
+        applyImePan(editor);
     }
 
     // Native cursor coordinates are local to the unshifted SurfaceView. Translating the
     // view moves the whole surface tree and Android maps touches and drops back to it.
-    void updateImePan() {
-        if (act.sv == null || act.root == null) return;
-        int lift = 0;
-        if (imeInsetBottom > 0 && ImePolicyLogic.IME_MODE_PAN.equals(imeMode())) {
-            ImeEditor editor = act.ime.getEditor();
-            boolean caret = !touchIsNewest && editor != null && editor.hasCursor();
-            lift = ViewportLayoutLogic.imePan(act.root.getHeight(), imeInsetBottom,
-                act.sv.getTop(), act.sv.getHeight(), caret ? editor.y : touchY, caret ? editor.height : 0,
-                act.dp(IME_PAN_MARGIN_DP));
-        }
-        if (act.sv.getTranslationY() == -lift) return;
+    private boolean updateImePan() {
+        if (!applyImePan(act.ime.getEditor())) return false;
+        act.ime.onTargetMoved();
+        return true;
+    }
+
+    private boolean applyImePan(ImeEditor editor) {
+        if (act.sv == null || act.root == null) return false;
+        int lift = pan.lift(act.winId, editor, act.root.getHeight(),
+            Math.max(act.root.getPaddingTop(), rawCutoutTop), act.sv.getTop(),
+            act.sv.getWidth(), act.sv.getHeight(), act.dp(ImePan.MARGIN_DP));
+        if (act.sv.getTranslationY() == -lift) return false;
         act.sv.setTranslationY(-lift);
         if (act.dropOverlay != null) act.dropOverlay.setTranslationY(-lift);
-        act.ime.onTargetMoved();
+        return true;
     }
 
     void setKbdGestureExclusionRect(Rect rect) {
@@ -201,12 +198,15 @@ final class WaylandViewportController {
     void installWindowInsets(FrameLayout root) {
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
-                boolean resize = ImePolicyLogic.IME_MODE_RESIZE.equals(imeMode());
-                Insets sys = insets.getInsets(WindowInsets.Type.systemBars()
-                    | (resize ? WindowInsets.Type.ime() : 0));
+                // Transient bars revealed by the keyboard do not change window policy.
+                int bars = WindowInsets.Type.systemBars();
+                if (hideStatusBar(act.getResources().getConfiguration())) bars &= ~WindowInsets.Type.statusBars();
+                Insets sys = insets.getInsetsIgnoringVisibility(bars);
                 Insets imeIns = insets.getInsets(WindowInsets.Type.ime());
                 Insets gest = insets.getInsets(WindowInsets.Type.systemGestures());
                 Insets cut = insets.getInsets(WindowInsets.Type.displayCutout());
+                boolean cutoutChanged = rawCutoutLeft != cut.left || rawCutoutTop != cut.top
+                    || rawCutoutRight != cut.right;
                 rawCutoutLeft = cut.left;
                 rawCutoutTop = cut.top;
                 rawCutoutRight = cut.right;
@@ -219,13 +219,19 @@ final class WaylandViewportController {
                 gestureInsetLeft = gest.left;
                 gestureInsetRight = gest.right;
                 boolean imeVis = insets.isVisible(WindowInsets.Type.ime());
-                imeInsetBottom = imeVis && !resize ? imeIns.bottom : 0;
+                pan.onInsets(imeVis, imeIns.bottom);
                 act.ime.onImeInsetsChanged(imeVis);
-                v.setPadding(left, top, right, bottom);
-                syncViewportLayout(false);
-                act.ime.updateKbdButtonImeMargin(imeInsetBottom);
-                act.hud.updateInsets();
-                act.input.onViewportInsetsChanged(imeInsetBottom);
+                boolean paddingChanged = left != v.getPaddingLeft() || top != v.getPaddingTop()
+                    || right != v.getPaddingRight() || bottom != v.getPaddingBottom();
+                if (paddingChanged) {
+                    v.setPadding(left, top, right, bottom);
+                    syncViewportLayout(false);
+                } else {
+                    updateImePan();
+                }
+                act.ime.updateKbdButtonImeMargin(pan.imeBottom());
+                if (paddingChanged || cutoutChanged) act.hud.updateInsets();
+                act.input.onViewportInsetsChanged(pan.imeBottom());
                 return WindowInsets.CONSUMED;
             });
         } else {
@@ -253,9 +259,10 @@ final class WaylandViewportController {
     }
 
     void onSurfaceLayoutChanged(int l, int t, int r, int b, int ol, int ot, int or2, int ob) {
-        updateImePan();
-        if (pendingViewportReattach && (r - l) > 0 && (b - t) > 0
-                && (r - l) == (or2 - ol) && (b - t) == (ob - ot)) {
+        boolean sizeChanged = (r - l) != (or2 - ol) || (b - t) != (ob - ot);
+        if (sizeChanged) pan.clearTouch();
+        if (!updateImePan() && (sizeChanged || l != ol || t != ot)) act.ime.onTargetMoved();
+        if (pendingViewportReattach && (r - l) > 0 && (b - t) > 0 && !sizeChanged) {
             pendingViewportReattach = false;
             Choreographer.getInstance().removeFrameCallback(viewportReattachFrameCb);
             act.sv.removeCallbacks(viewportReattachTask);
@@ -302,6 +309,7 @@ final class WaylandViewportController {
     }
 
     void onPause() {
+        clearTouch();
         unregisterDisplayListener();
     }
 
@@ -311,6 +319,7 @@ final class WaylandViewportController {
     }
 
     void onDestroy() {
+        pan.clearTouch();
         unregisterDisplayListener();
         cancelPendingReattach();
     }
@@ -365,14 +374,8 @@ final class WaylandViewportController {
 
         int wantW = vl.fillParent ? ViewGroup.LayoutParams.MATCH_PARENT : Math.max(1, vl.viewW);
         int wantH = vl.fillParent ? ViewGroup.LayoutParams.MATCH_PARENT : Math.max(1, vl.viewH);
-        int wantGravity = vl.fillParent
-            ? Gravity.CENTER
-            : ((imeInsetBottom > 0 && ImePolicyLogic.IME_MODE_OVERLAY.equals(imeMode()))
-                ? (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
-                : Gravity.CENTER);
-
-        boolean sizeChanged = applyViewportLayoutParams(act.sv, wantW, wantH, wantGravity);
-        if (act.dropOverlay != null) applyViewportLayoutParams(act.dropOverlay, wantW, wantH, wantGravity);
+        boolean sizeChanged = applyViewportLayoutParams(act.sv, wantW, wantH);
+        if (act.dropOverlay != null) applyViewportLayoutParams(act.dropOverlay, wantW, wantH);
 
         updateImePan();
         Surface s = act.sv.getHolder().getSurface();
@@ -386,29 +389,26 @@ final class WaylandViewportController {
         }
     }
 
-    private static boolean applyViewportLayoutParams(View v, int w, int h, int gravity) {
-        ViewGroup.LayoutParams raw = v.getLayoutParams();
-        FrameLayout.LayoutParams lp = (raw instanceof FrameLayout.LayoutParams)
-            ? (FrameLayout.LayoutParams) raw
-            : new FrameLayout.LayoutParams(w, h, gravity);
-        boolean sizeChanged = !(raw instanceof FrameLayout.LayoutParams) || lp.width != w || lp.height != h;
-        boolean gravChanged = !(raw instanceof FrameLayout.LayoutParams) || lp.gravity != gravity;
-        if (sizeChanged || gravChanged) {
-            lp.width = w;
-            lp.height = h;
-            lp.gravity = gravity;
-            v.setLayoutParams(lp);
-        }
-        return sizeChanged;
+    private static boolean applyViewportLayoutParams(View v, int w, int h) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp.width == w && lp.height == h) return false;
+        lp.width = w;
+        lp.height = h;
+        v.setLayoutParams(lp);
+        return true;
+    }
+
+    private boolean hideStatusBar(Configuration cfg) {
+        boolean landscape = cfg != null && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        return ViewportLayoutLogic.shouldHideStatusBar(
+            DisplayPrefs.getStatusBarMode(act), landscape, act.isInMultiWindowMode());
     }
 
     @SuppressWarnings("deprecation")
     void applyWindowChrome(Configuration cfg, boolean canTouchController) {
         Window win = act.getWindow();
         if (win == null) return;
-        boolean landscape = cfg != null && cfg.orientation == Configuration.ORIENTATION_LANDSCAPE;
-        boolean hideStatus = ViewportLayoutLogic.shouldHideStatusBar(
-            DisplayPrefs.getStatusBarMode(act), landscape, act.isInMultiWindowMode());
+        boolean hideStatus = hideStatusBar(cfg);
         if (Build.VERSION.SDK_INT >= 30) {
             win.setDecorFitsSystemWindows(false);
             WindowManager.LayoutParams lp = win.getAttributes();
@@ -425,10 +425,7 @@ final class WaylandViewportController {
                 }
             }
         } else {
-            int wantSoft = !ImePolicyLogic.IME_MODE_RESIZE.equals(imeMode())
-                ? (WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
-                : (WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-            if (win.getAttributes().softInputMode != wantSoft) win.setSoftInputMode(wantSoft);
+            // On API 29 the manifest's adjustNothing leaves the keyboard over the canvas.
             /* shortcut: API 29 lacks separate WindowInsets.Type.displayCutout; dp threshold toggles SHORT_EDGES vs DEFAULT. */
             WindowManager.LayoutParams lp = win.getAttributes();
             int want = DisplayPrefs.getCutoutMaxDp(act) != 0

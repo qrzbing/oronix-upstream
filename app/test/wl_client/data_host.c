@@ -240,6 +240,19 @@ int data_host_dnd_motion(int win_id, uint32_t ms, float x, float y) {
 
 void data_host_dnd_leave(int win_id) { DJNI(DndLeave)(DENV, win_id); }
 
+int64_t data_host_desktop(int win_id) {
+    int64_t token = DJNI(StreamSinkOpenEx)(DENV, &dhost.targets[0], NULL, 640, 400, 60,
+                                            WLGPU_SINK_MODE_DESKTOP, 0, wl_test_server_generation());
+    int size[] = {160, 100}, scale = 120, culled = 0;
+    unsigned flags = 0;
+    assert(token && wl_desktop_set_windows_c(token, &win_id, size, &scale, &flags, &culled, 1, 60));
+    return token;
+}
+
+void data_host_close_desktop(int64_t token) {
+    assert(DJNI(StreamSinkCloseToken)(DENV, token, 1, 150));
+}
+
 int data_host_dnd_drop(int win_id, float x, float y,
                        const char *const *mimes, const void *const *bufs,
                        const size_t *lens, const char *const *paths, int nitems) {

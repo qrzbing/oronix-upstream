@@ -510,10 +510,8 @@ static void apply_dnd_motion(struct up_dnd *d, const struct dnd_cmd *cmd) {
     h->last_fy = fy;
 }
 
-static void apply_dnd_leave(struct up_dnd *d, const struct dnd_cmd *cmd) {
-    if (d->hover.active && (cmd->win_id <= 0 || d->hover.win_id == cmd->win_id)) {
-        dnd_hover_cancel(d, true);
-    }
+void up_data_cancel_hover(int id) {
+    if (dnd.hover.active && (id <= 0 || dnd.hover.win_id == id)) dnd_hover_cancel(&dnd, true);
 }
 
 static bool apply_dnd_drop(struct up_dnd *d, struct dnd_cmd *cmd) {
@@ -673,7 +671,7 @@ void up_dnd_apply(void *payload) {
         apply_dnd_motion(&dnd, cmd);
         break;
     case DND_CMD_LEAVE:
-        apply_dnd_leave(&dnd, cmd);
+        up_data_cancel_hover(cmd->win_id);
         break;
     case DND_CMD_DROP:
         complete_drop(cmd, apply_dnd_drop(&dnd, cmd));

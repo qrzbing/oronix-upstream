@@ -176,13 +176,9 @@ static void recompute_layout(struct wm_state *s) {
     s->strip_x = (float)s->out.safe_l;
     s->strip_w = fmaxf(120.0f, (float)s->out.canvas_w - (float)s->out.safe_l - (float)s->out.safe_r);
 
-    uint32_t bot = s->out.safe_b;
-    if (((s->out.flags & ORWM_OUT_FLAG_IME_VISIBLE) || s->out.ime_bottom > 0) && s->out.ime_bottom > bot) {
-        bot = s->out.ime_bottom;
-    }
     float pad_v = roundf(10.0f * d);
     s->win_y = s->bar_y + s->bar_h + pad_v;
-    s->win_h = fmaxf(64.0f, (float)s->out.canvas_h - (float)bot - pad_v - s->win_y);
+    s->win_h = fmaxf(64.0f, (float)s->out.canvas_h - (float)s->out.safe_b - pad_v - s->win_y);
 
     /* Top bar pill geometry */
     float px = roundf(10.0f * d), pg = roundf(8.0f * d);
@@ -333,10 +329,18 @@ static void push_column(const struct wm_state *s, struct orwm_layer *out, uint32
         B->i[ORWM_LI_BORDER_ARGB] = (int32_t)bc;
         B->f[ORWM_LF_BORDER_WIDTH] = bw + 1.0f;
     }
+    struct rect frame = { sx, s->win_y, w->w, s->win_h };
     struct orwm_layer *L = push_base(out, n, ORWM_LAYER_WAYLAND_WINDOW,
-                                     ORWM_LFLAG_CLIP_ROUNDED | ORWM_LFLAG_INCLUDE_POPUPS,
-                                     (struct rect){ sx, s->win_y, w->w, s->win_h }, rad);
-    if (L) L->i[ORWM_LI_TARGET_ID] = (int32_t)w->win_id;
+                                     ORWM_LFLAG_CLIP_RECT | ORWM_LFLAG_CLIP_ROUNDED | ORWM_LFLAG_INCLUDE_POPUPS,
+                                     frame, rad);
+    if (L) {
+        L->i[ORWM_LI_TARGET_ID] = (int32_t)w->win_id;
+        /* Keep the full frame in canvas coordinates, including fractional and offscreen edges. */
+        L->f[ORWM_LF_CLIP_X] = frame.x;
+        L->f[ORWM_LF_CLIP_Y] = frame.y;
+        L->f[ORWM_LF_CLIP_W] = frame.w;
+        L->f[ORWM_LF_CLIP_H] = frame.h;
+    }
 }
 
 static void submit_scene(struct wm_state *s) {
@@ -515,10 +519,15 @@ static void drag_snap(struct wm_state *s) {
 static void apply_output(struct wm_state *s, const struct orwm_h2c_output *o) {
     if (!o->canvas_w || !o->canvas_h) return;
     int first = !s->has_output;
+    struct orwm_h2c_output prev = s->out;
     s->has_output = 1;
     s->out = *o;
     if (!s->out.density_dpi) s->out.density_dpi = 320U;
     if (!s->out.refresh_mhz) s->out.refresh_mhz = 60000U;
+    /* The host pans content for the IME. Only canvas geometry and scale affect columns. */
+    if (!first && prev.canvas_w == s->out.canvas_w && prev.canvas_h == s->out.canvas_h &&
+        prev.density_dpi == s->out.density_dpi && prev.safe_l == s->out.safe_l &&
+        prev.safe_t == s->out.safe_t && prev.safe_r == s->out.safe_r && prev.safe_b == s->out.safe_b) return;
     recompute_layout(s);
     if (first) { s->cam_x = s->target_x; s->cam_vel = 0.0f; }
     else if (!s->dragging) s->cam_x = clampf(s->cam_x, s->min_cam, s->max_cam);

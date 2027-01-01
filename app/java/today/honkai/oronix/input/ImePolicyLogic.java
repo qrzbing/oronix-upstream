@@ -6,10 +6,6 @@ import today.honkai.oronix.display.ExternalDisplayLogic;
  * Pure-JVM IME policy, ASCII-to-evdev mapping and soft keyboard shortcut handling.
  */
 public final class ImePolicyLogic {
-    public static final String IME_MODE_PAN = "pan";
-    public static final String IME_MODE_RESIZE = "resize";
-    public static final String IME_MODE_OVERLAY = "overlay";
-
     public static final String HW_KBD_IME_WIN_OFF = "off";
     public static final String HW_KBD_IME_WIN_MANUAL = "manual";
     public static final String HW_KBD_IME_WIN_AUTO = "auto";
@@ -117,23 +113,6 @@ public final class ImePolicyLogic {
             if (s.charAt(i) > 0x7f) return true;
         }
         return false;
-    }
-
-    public static String normalizeImeMode(String v) {
-        String mode = normalizeImeModeOverride(v);
-        return mode.isEmpty() ? IME_MODE_PAN : mode;
-    }
-
-    public static String normalizeImeModeOverride(String v) {
-        if (IME_MODE_PAN.equals(v)) return IME_MODE_PAN;
-        if (IME_MODE_RESIZE.equals(v)) return IME_MODE_RESIZE;
-        if (IME_MODE_OVERLAY.equals(v)) return IME_MODE_OVERLAY;
-        return "";
-    }
-
-    public static String resolveImeMode(String globalMode, String appOverride) {
-        String ov = normalizeImeModeOverride(appOverride);
-        return !ov.isEmpty() ? ov : normalizeImeMode(globalMode);
     }
 
     public static String normalizeHwKbdImeWindowMode(String raw) {

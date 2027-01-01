@@ -32,6 +32,8 @@ int data_host_wait_clip_file(uint32_t after_seq, int *out_gen,
 int data_host_dnd_enter(int win_id, float x, float y, const char *const *mimes, int nmimes);
 int data_host_dnd_motion(int win_id, uint32_t ms, float x, float y);
 void data_host_dnd_leave(int win_id);
+int64_t data_host_desktop(int win_id);
+void data_host_close_desktop(int64_t token);
 int data_host_dnd_drop(int win_id, float x, float y,
                        const char *const *mimes, const void *const *bufs,
                        const size_t *lens, const char *const *paths, int nitems);

@@ -43,7 +43,6 @@ public final class SettingsSectionActivity extends OronixActivity {
     public static final String SECTION_APP_LANG = "app_lang";
     public static final String SECTION_STATUS_BAR = "status_bar";
     public static final String SECTION_CUTOUT = "cutout";
-    public static final String SECTION_IME_MODE = "ime_mode";
     public static final String SECTION_BACK_MODE = "back_mode";
     public static final String SECTION_INPUT_CONTROLS = "input_controls";
     public static final String SECTION_KEYBINDINGS = "keybindings";
@@ -280,7 +279,6 @@ public final class SettingsSectionActivity extends OronixActivity {
             case SECTION_EXT_DISPLAY:
             case SECTION_HUD:
                 return new SettingsDisplaySection(host);
-            case SECTION_IME_MODE:
             case SECTION_BACK_MODE:
             case SECTION_INPUT_CONTROLS:
             case SECTION_KEYBINDINGS:

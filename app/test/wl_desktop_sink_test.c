@@ -22,6 +22,28 @@ static void init_sink_env(void) {
     g_mid_popup_close = (jmethodID)6;
 }
 
+static void desktop_projection(void) {
+    struct up_stage stage = { .x = 70, .y = 100, .w = 320, .h = 200, .canvas_w = 640, .canvas_h = 400 };
+    struct up_viewport view = { .w = 640, .h = 400, .bottom = 180, .margin = 12, .tap_y = 320 };
+    struct ime_snapshot ime = {0};
+    // A routed tap in window pixels only moves the view. Never invent a caret.
+    assert(up_project_editor(stage, view, &ime) == 104);
+    assert(!ime.x && !ime.y && !ime.width && !ime.height);
+    view.tap_y = -1;
+    assert(up_project_editor(stage, view, &ime) == 0);
+    view.tap_y = 320;
+    ime = (struct ime_snapshot){ .x = 20, .y = 60, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 0 && ime.x == 80 && ime.y == 130);
+    view.bottom = 298; // gap smaller than the caret
+    ime = (struct ime_snapshot){ .x = 20, .y = 300, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 300 && ime.y == stage.y);
+    view.bottom = 180;
+    ime = (struct ime_snapshot){ .x = 20, .y = 398, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 160); // never leave a gap
+    ime = (struct ime_snapshot){ .x = 20, .y = 300, .height = 20 };
+    assert(up_project_editor((struct up_stage){0}, view, &ime) == 0 && !ime.height);
+}
+
 /* The scene renderer consumes a published, ordered snapshot. */
 static void scene_snapshot(void) {
     init_sink_env();
@@ -44,6 +66,21 @@ static void scene_snapshot(void) {
     assert(wl_desktop_expand_scene_cb(iv, fv, 1, layers, 2, 800, 600, NULL) == 2);
     assert(layers[0].gw == root && layers[1].gw == child);
     assert(layers[1].dst_x == 60 && layers[1].dst_y == 35 && layers[1].dst_w == 80);
+    wlgpu_win_unref(layers[0].gw);
+    wlgpu_win_unref(layers[1].gw);
+    struct up_viewport view = { .w = 100, .h = 50, .bottom = 530, .tap_y = 37.5 };
+    assert(up_state(id, false, false, false, view, (struct ime_snapshot){0}, NULL) == 10);
+    up_publish(&b, (struct up_tile){NULL, child, id, 7, 2, 25, 10, 40, 20, 100, 50});
+    iv[WLGPU_SCENE_I_FLAGS] = WLGPU_SCENE_FLAG_INCLUDE_POPUPS;
+    assert(wl_desktop_expand_scene_cb(iv, fv, 1, layers, 2, 800, 600, NULL) == 2);
+    assert(layers[0].dst_y == -5 && layers[1].dst_y == 15);
+    assert(layers[1].clip_y == 15 && layers[1].clip_h == 100);
+    wlgpu_win_unref(layers[1].gw);
+    iv[WLGPU_SCENE_I_TYPE] = WLGPU_SCENE_TYPE_WAYLAND_POPUP;
+    iv[WLGPU_SCENE_I_SUB_TARGET] = 7;
+    fv[WLGPU_SCENE_F_DST_W] = fv[WLGPU_SCENE_F_DST_H] = 2;
+    assert(wl_desktop_expand_scene_cb(iv, fv, 1, &layers[1], 1, 800, 600, NULL) == 1);
+    assert(layers[1].gw == child && layers[1].dst_y == 15);
     up_publish(&a, (struct up_tile){0});
     up_publish(&b, (struct up_tile){0});
     wlgpu_win_destroy(&root);
@@ -317,6 +354,7 @@ static void test_suite6_after_finish(int restart) {
 }
 
 int main(void) {
+    desktop_projection();
     scene_snapshot();
     test_suite1_owner_token_arbitration();
     test_suite4_overlay_quota_and_dirty_rects();

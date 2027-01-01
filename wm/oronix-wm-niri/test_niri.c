@@ -96,6 +96,19 @@ static int read_exact_to(int fd, uint8_t *dst, size_t len, int timeout_ms) {
     return 1;
 }
 
+static void check_column_clips(const struct test_host *h) {
+    uint32_t flags = ORWM_LFLAG_CLIP_RECT | ORWM_LFLAG_CLIP_ROUNDED | ORWM_LFLAG_INCLUDE_POPUPS;
+    for (uint32_t i = 0; i < h->scene_hdr.layer_count; i++) {
+        const struct orwm_layer *l = &h->scene_layers[i];
+        if (l->i[ORWM_LI_TYPE] != ORWM_LAYER_WAYLAND_WINDOW) continue;
+        CHECK(((uint32_t)l->i[ORWM_LI_FLAGS] & flags) == flags);
+        CHECK(l->f[ORWM_LF_CLIP_X] == l->f[ORWM_LF_DST_X]);
+        CHECK(l->f[ORWM_LF_CLIP_Y] == l->f[ORWM_LF_DST_Y]);
+        CHECK(l->f[ORWM_LF_CLIP_W] == l->f[ORWM_LF_DST_W] && l->f[ORWM_LF_CLIP_W] > 0);
+        CHECK(l->f[ORWM_LF_CLIP_H] == l->f[ORWM_LF_DST_H] && l->f[ORWM_LF_CLIP_H] > 0);
+    }
+}
+
 static int read_one_msg(struct test_host *h, uint16_t *out_type, int timeout_ms) {
     struct orwm_hdr hdr;
     int r = read_exact_to(h->fd, (uint8_t *)&hdr, sizeof(hdr), timeout_ms);
@@ -114,6 +127,7 @@ static int read_one_msg(struct test_host *h, uint16_t *out_type, int timeout_ms)
             memcpy(h->scene_layers, g_buf + sizeof(h->scene_hdr),
                    h->scene_hdr.layer_count * sizeof(struct orwm_layer));
         }
+        check_column_clips(h);
         h->has_scene = 1;
         break;
     }
@@ -241,6 +255,61 @@ static void send_touch(int fd, uint32_t action, uint32_t time_ms, uint32_t activ
     };
     if (count > 0) memcpy(pkt.pts, pts, count * sizeof(pts[0]));
     send_h2c(fd, ORWM_H2C_TOUCH, &pkt, (uint32_t)(sizeof(pkt.hdr) + count * sizeof(pts[0])));
+}
+
+static void test_ime_output(struct test_host *h) {
+    struct orwm_h2c_output out = {
+        .canvas_w = 1920, .canvas_h = 1080, .density_dpi = 320, .refresh_mhz = 120000,
+        .safe_t = 40, .safe_b = 24,
+    };
+    CHECK(h->hit_count == 1 && h->hits[0].win_id == 202);
+    struct orwm_hit_rect hit = h->hits[0];
+    uint32_t epoch = h->scene_hdr.layout_epoch;
+    CHECK(hit.dst_y == 140 && hit.dst_h == 896 && hit.log_h == 448);
+
+    /* Close, reopen, change height and toggle visibility independently of the inset. */
+    const struct { uint32_t bottom, flags; } steps[] = {
+        { 0, 0 }, { 420, ORWM_OUT_FLAG_IME_VISIBLE }, { 540, ORWM_OUT_FLAG_IME_VISIBLE },
+        { 540, 0 }, { 0, 0 }, { 420, ORWM_OUT_FLAG_IME_VISIBLE },
+    };
+    clear_events(h);
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        out.ime_bottom = steps[i].bottom;
+        out.flags = steps[i].flags;
+        send_h2c(h->fd, ORWM_H2C_OUTPUT, &out, sizeof(out));
+
+        /* The next reply must be this pointer motion, with no intervening scene,
+         * configure, focus/IME action or hit update. Probe inside the covered area. */
+        struct orwm_h2c_pointer p = {
+            .kind = ORWM_PTR_MOTION, .time_ms = 550 + (uint32_t)i,
+            .x = hit.dst_x + hit.dst_w * 0.5f, .y = hit.dst_y + hit.dst_h - 2,
+        };
+        send_h2c(h->fd, ORWM_H2C_POINTER, &p, sizeof(p));
+        uint16_t type;
+        CHECK(read_one_msg(h, &type, 1000) == 1 && type == ORWM_C2H_ROUTE_POINTER);
+        CHECK(h->last_ptr.win_id == hit.win_id && h->last_ptr.kind == ORWM_PTR_MOTION);
+        CHECK(h->last_ptr.time_ms == p.time_ms && h->last_ptr.local_y == hit.log_h - 1);
+    }
+
+    /* Real geometry changes still reconfigure both windows while the IME is up. */
+    out.canvas_h -= 100;
+    out.ime_bottom = 500;
+    send_h2c(h->fd, ORWM_H2C_OUTPUT, &out, sizeof(out));
+    drain_msgs(h, 500, 20);
+    CHECK(h->scene_hdr.layout_epoch == epoch + 1);
+    CHECK(h->scene_hdr.focused_win_id == hit.win_id && h->n_win_act == 0);
+    CHECK(h->cfg_count == 2 && h->cfgs[0].log_h == 398 && h->cfgs[1].log_h == 398);
+    CHECK(h->hit_count == 1 && h->hits[0].win_id == hit.win_id);
+    CHECK(h->hits[0].dst_h == 796 && h->hits[0].log_h == 398);
+    const struct orwm_layer *layer = find_win_layer(h, hit.win_id);
+    CHECK(layer && layer->f[ORWM_LF_DST_Y] == hit.dst_y && layer->f[ORWM_LF_DST_H] == 796);
+
+    out.safe_b += 20;
+    send_h2c(h->fd, ORWM_H2C_OUTPUT, &out, sizeof(out));
+    drain_msgs(h, 500, 20);
+    CHECK(h->scene_hdr.layout_epoch == epoch + 2);
+    CHECK(h->hit_count == 1 && h->hits[0].dst_h == 776 && h->hits[0].log_h == 388);
+    CHECK(h->cfg_count == 2 && h->cfgs[1].log_h == 388);
 }
 
 static void send_key_tap(int fd, uint32_t key, uint32_t mods, uint32_t time_ms) {
@@ -533,7 +602,8 @@ int main(void) {
     struct orwm_h2c_hello h_hi = {
         .magic = ORWM_MAGIC, .proto_ver = ORWM_PROTO_VER,
         .canvas_w = 1920, .canvas_h = 1080, .density_dpi = 320, .refresh_mhz = 120000,
-        .safe_l = 0, .safe_t = 40, .safe_r = 0, .safe_b = 24, .ime_bottom = 0, .flags = 0,
+        .safe_l = 0, .safe_t = 40, .safe_r = 0, .safe_b = 24,
+        .ime_bottom = 420, .flags = ORWM_OUT_FLAG_IME_VISIBLE,
     };
     send_h2c(cfd, ORWM_H2C_HELLO, &h_hi, sizeof(h_hi));
     drain_msgs(&H, 1000, 20);
@@ -563,6 +633,8 @@ int main(void) {
     CHECK(H.cfg_count == 1 && H.cfgs[0].win_id == 101 && H.cfgs[0].scale120 == 240);
     CHECK((H.cfgs[0].wm_flags & ORWM_STATE_ACTIVATED) != 0);
     CHECK(H.hit_count == 1 && H.hits[0].win_id == 101);
+    /* The initial HELLO already has a visible IME. Only safe insets reduce the column. */
+    CHECK(H.hits[0].dst_y == 140 && H.hits[0].dst_h == 896 && H.cfgs[0].log_h == 448);
     CHECK(H.hits[0].flags == (ORWM_HIT_PASSTHROUGH_TOUCH | ORWM_HIT_PASSTHROUGH_POINTER | ORWM_HIT_FOCUSED));
 
     clear_events(&H);
@@ -583,8 +655,6 @@ int main(void) {
     CHECK(H.hit_count == 1 && H.hits[0].win_id == 202);
     const struct orwm_layer *wl2 = find_win_layer(&H, 202);
     CHECK(wl2 != NULL);
-    CHECK(((uint32_t)wl2->i[ORWM_LI_FLAGS] & (ORWM_LFLAG_CLIP_ROUNDED | ORWM_LFLAG_INCLUDE_POPUPS))
-          == (ORWM_LFLAG_CLIP_ROUNDED | ORWM_LFLAG_INCLUDE_POPUPS));
     /* Border layer behind window must be hollow (transparent fill + SDF border), never a solid blue fill */
     size_t wl2_idx = (size_t)(wl2 - H.scene_layers);
     CHECK(wl2_idx >= 1);
@@ -597,7 +667,7 @@ int main(void) {
     /* 5. 3-finger horizontal swipe right -> clears hit rects, moves camera 1:1, snaps to Win 101 */
     clear_events(&H);
     struct orwm_touch_pt sw0[3] = { {0, 400, 500}, {1, 450, 500}, {2, 500, 500} };
-    struct orwm_touch_pt sw1[3] = { {0, 950, 500}, {1, 1000, 500}, {2, 1050, 500} };
+    struct orwm_touch_pt sw1[3] = { {0, 950.25f, 500}, {1, 1000.25f, 500}, {2, 1050.25f, 500} };
     send_touch(cfd, ORWM_TOUCH_DOWN, 200, 0, 3, sw0);
     drain_msgs(&H, 500, 20);
     CHECK(H.hit_count == 0); /* cleared immediately during drag */
@@ -605,7 +675,9 @@ int main(void) {
     send_touch(cfd, ORWM_TOUCH_MOVE, 216, 0, 3, sw1);
     drain_msgs(&H, 500, 20);
     wl2 = find_win_layer(&H, 202);
-    CHECK(wl2 != NULL && fabsf((wl2->f[ORWM_LF_DST_X] - settled_x2) - 550.0f) < 2.0f);
+    CHECK(wl2 && wl2->f[ORWM_LF_DST_X] == settled_x2 + 550.25f);
+    const struct orwm_layer *wl1 = find_win_layer(&H, 101);
+    CHECK(wl1 && wl1->f[ORWM_LF_DST_X] < 0 && wl1->f[ORWM_LF_DST_X] != truncf(wl1->f[ORWM_LF_DST_X]));
 
     send_touch(cfd, ORWM_TOUCH_UP, 232, 0, 3, sw1);
     drain_msgs(&H, 500, 20);
@@ -661,19 +733,8 @@ int main(void) {
     CHECK(H.n_route_key == 2 && H.route_keys[0].evdev_key == KEY_ESC && H.route_keys[0].state == 1);
     CHECK(H.route_keys[1].evdev_key == KEY_ESC && H.route_keys[1].state == 0);
 
-    /* 9. H2C_OUTPUT IME height avoidance */
-    int32_t h_no_ime = find_cfg(&H, 202)->log_h;
-    struct orwm_h2c_output out_ime = {
-        .canvas_w = 1920, .canvas_h = 1080, .density_dpi = 320, .refresh_mhz = 120000,
-        .safe_l = 0, .safe_t = 40, .safe_r = 0, .safe_b = 24,
-        .ime_bottom = 420, .flags = ORWM_OUT_FLAG_IME_VISIBLE,
-    };
-    send_h2c(cfd, ORWM_H2C_OUTPUT, &out_ime, sizeof(out_ime));
-    drain_msgs(&H, 500, 20);
-    int32_t h_ime = find_cfg(&H, 202)->log_h;
-    CHECK(h_ime < h_no_ime);
-    wl2 = find_win_layer(&H, 202);
-    CHECK(wl2 != NULL && wl2->f[ORWM_LF_DST_Y] + wl2->f[ORWM_LF_DST_H] <= 1080.0f - 420.0f);
+    /* 9. Pan-only IME updates and real output changes */
+    test_ime_output(&H);
 
     /* 9b. Top-bar 1-finger horizontal scrub, pointer routing & WIN_REQ maximize/unmaximize */
     clear_events(&H);

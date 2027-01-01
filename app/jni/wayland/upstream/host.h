@@ -8,7 +8,7 @@
 
 /* Only copied commands and snapshots cross the JNI / Wayland thread boundary. */
 enum up_op { UP_TARGET, UP_FOCUS, UP_CLOSE, UP_POINTER, UP_KEY, UP_MODIFIERS, UP_IME, UP_IME_KEY, UP_HZ, UP_VSYNC, UP_DISMISS,
-    UP_OUTPUT, UP_DATA, UP_LAYOUT, UP_DESKTOP_FRAME, UP_DESKTOP_CURSOR, UP_DEVICE };
+    UP_OUTPUT, UP_DATA, UP_LAYOUT, UP_DESKTOP_FRAME, UP_DESKTOP_CURSOR, UP_DESKTOP_IME, UP_DEVICE };
 enum up_field { UP_PID, UP_TEXT, UP_ACTIVE, UP_REQUESTED };
 struct up_layout_item { int id, w, h, scale; uint32_t states; };
 struct up_layout {
@@ -43,6 +43,19 @@ void up_set_caps(int id, struct up_capabilities caps);
 struct up_stage {
     int x, y, w, h, canvas_w, canvas_h;
 };
+// One desktop owns the panel. The WM owns the unshifted stage of each window.
+struct up_desktop_ime {
+    int64_t owner;
+    int target, bottom, margin;
+    uint32_t tap_session;
+    int64_t tap_time_ms; // identity of a completed direct tap, or -1
+};
+struct up_viewport {
+    int64_t owner;
+    int w, h, client_w, client_h, bottom, margin;
+    double tap_y;
+};
+double up_project_editor(struct up_stage st, struct up_viewport view, struct ime_snapshot *ime);
 struct up_stage up_stage(int id);
 void up_set_stage(int id, struct up_stage stage);
 
@@ -58,6 +71,7 @@ struct up_cmd {
         struct up_device_event device;
         struct up_layout *layout;
         struct up_cursor cursor;
+        struct up_desktop_ime ime;
         void *payload;
     };
 };
@@ -78,8 +92,8 @@ bool up_dismiss(int id);
 int up_open(int pid, const char *title, const char *app, uint32_t requested);
 void up_requests(int id, uint32_t requested, int event);
 void up_notify(int id, enum cb_kind kind, const char *str, int a, int b);
-void up_state(int id, bool text, bool popup, bool reactive,
-              const struct ime_snapshot *ime, const char *surrounding);
+double up_state(int id, bool text, bool popup, bool reactive, struct up_viewport view,
+                struct ime_snapshot ime, const char *surrounding);
 void up_apply(struct up_cmd *cmd);
 void up_render(void);
 int up_dispatch(void);

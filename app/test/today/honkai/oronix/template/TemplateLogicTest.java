@@ -67,7 +67,8 @@ public final class TemplateLogicTest {
         + "  },\n"
         + "  \"creative-suite\": {\n"
         + "    \"apps\": {\n"
-        + "      \"blender.desktop\": {\"disableAutoIme\": true, \"orientation\": \"landscape\"},\n"
+        + "      \"legacy.desktop\": {\"imeMode\": \"resize\"},\n"
+        + "      \"blender.desktop\": {\"imeMode\": \"overlay\", \"disableAutoIme\": true, \"orientation\": \"landscape\"},\n"
         + "      \"org.kde.krita.desktop\": {\"disableAutoIme\": true, \"orientation\": \"landscape\"}\n"
         + "    },\n"
         + "    \"base\": \"desktop\",\n"
@@ -205,7 +206,7 @@ public final class TemplateLogicTest {
             && ViewportLayoutLogic.ORIENT_LANDSCAPE.equals(chCreative.appOverrides.get("blender.desktop").orientation)
             && chCreative.appOverrides.get("blender.desktop").disableAutoIme
             && chCreative.appOverrides.get("org.kde.krita.desktop").disableAutoIme,
-            "creative-suite: apps become app overrides");
+            "creative-suite: ignore legacy imeMode and keep other app overrides");
 
         TemplateLogic.TemplateSpec chKde = byIdEn.get("kde-desktop");
         check(chKde.zink == null && chKde.customApps.isEmpty() && chKde.appOverrides.isEmpty()

@@ -7,12 +7,16 @@ import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
 import android.view.Choreographer;
+import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.ViewConfiguration;
 import java.util.List;
 import today.honkai.oronix.WaylandServer;
 import today.honkai.oronix.core.AppLogStore;
+import today.honkai.oronix.display.ImePan;
 import today.honkai.oronix.display.WaylandWindowRegistry;
 import today.honkai.oronix.input.ImeEditor;
+import today.honkai.oronix.input.KeybindingLogic;
 import today.honkai.oronix.input.WaylandKeyHost;
 import today.honkai.oronix.platform.SessionManager;
 
@@ -48,8 +52,8 @@ public final class DesktopSessionHost implements
     private int canvasW, canvasH;
     private int densityDpi = 160;
     private int refreshMhz = 60000;
-    private int safeL, safeT, safeR, safeB, imeBottom;
-    private boolean imeVisible;
+    private int safeL, safeT, safeR, safeB;
+    private final ImePan pan;
 
     int focusedWinId = 0;
     private int imeTargetWinId = 0;
@@ -67,6 +71,8 @@ public final class DesktopSessionHost implements
                        long generation, String desktopWm) {
         this.generation = generation;
         this.act = activity;
+        int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
+        pan = new ImePan(slop * slop, ViewConfiguration.getLongPressTimeout());
         this.session = session;
         this.instanceId = session.id;
         this.desktopWm = DesktopWmLogic.normalizeDesktopWm(desktopWm);
@@ -127,8 +133,8 @@ public final class DesktopSessionHost implements
 
     private void startIpcAndSupervisor() {
         int w = canvasW, h = canvasH, dpi = densityDpi, refresh = refreshMhz;
-        int l = safeL, t = safeT, r = safeR, b = safeB, ime = imeBottom;
-        int flags = imeVisible ? DesktopWmLogic.OUT_FLAG_IME_VISIBLE : 0;
+        int l = safeL, t = safeT, r = safeR, b = safeB, ime = pan.imeBottom();
+        int flags = pan.visible() ? DesktopWmLogic.OUT_FLAG_IME_VISIBLE : 0;
         sink.startIpc(this::isCurrentHost, owner -> {
             String path = supervisor.getHostSocketPath();
             if (path == null || path.isEmpty()) return "instance_not_running";
@@ -147,12 +153,14 @@ public final class DesktopSessionHost implements
 
     void resizeSink(int width, int height, int dpi, float refreshHz) {
         if (destroyed || width <= 0 || height <= 0) return;
+        if (canvasW != width || canvasH != height || (dpi > 0 && dpi != densityDpi)) pan.clearTouch();
         canvasW = width;
         canvasH = height;
         if (dpi > 0) densityDpi = dpi;
         if (refreshHz > 0f) refreshMhz = Math.max(30000, Math.round(refreshHz * 1000f));
         long tok = sink.token();
         if (tok > 0L) WaylandServer.desktopResizeSink(tok, width, height);
+        syncImeViewport();
         sendOutputToWm();
         kickVsync();
     }
@@ -163,29 +171,44 @@ public final class DesktopSessionHost implements
         int nsr = Math.max(0, sr);
         int nsb = Math.max(0, sb);
         int nime = Math.max(0, imeB);
-        if (nsl == safeL && nst == safeT && nsr == safeR && nsb == safeB
-                && nime == imeBottom && imeVis == imeVisible) {
-            return;
-        }
+        boolean changed = nsl != safeL || nst != safeT || nsr != safeR || nsb != safeB;
+        if (!changed && nime == pan.imeBottom() && imeVis == pan.visible()) return;
+        if (changed) pan.clearTouch();
         safeL = nsl;
         safeT = nst;
         safeR = nsr;
         safeB = nsb;
-        imeBottom = nime;
-        imeVisible = imeVis;
+        pan.onInsets(imeVis, nime);
+        syncImeViewport();
         sendOutputToWm();
         kickVsync();
     }
 
     private void sendOutputToWm() {
         if ((!sink.listening() && !sink.connected()) || !isCurrentHost()) return;
-        int flags = imeVisible ? DesktopWmLogic.OUT_FLAG_IME_VISIBLE : 0;
+        int flags = pan.visible() ? DesktopWmLogic.OUT_FLAG_IME_VISIBLE : 0;
         WaylandServer.wmIpcSendOutput(
-            canvasW, canvasH, densityDpi, refreshMhz, safeL, safeT, safeR, safeB, imeBottom, flags);
+            canvasW, canvasH, densityDpi, refreshMhz, safeL, safeT, safeR, safeB, pan.imeBottom(), flags);
+    }
+
+    private void syncImeViewport() {
+        long owner = sink.token();
+        if (owner <= 0L || !isCurrentHost() || !WaylandServer.visibleOnMain()) return;
+        int target = !paused && sink.connected() && !act.isStartMenuOpen() ? getEffectiveImeWinId() : 0;
+        ImeEditor editor = target > 0 ? WaylandWindowRegistry.getWindowEditor(target) : null;
+        WaylandServer.desktopImeViewport(owner, target, pan.imeBottom(), act.dp(ImePan.MARGIN_DP),
+            editor == null ? 0 : editor.session, pan.tapTime(target, editor, canvasW, canvasH));
+    }
+
+    void onStartMenuChanged() {
+        pan.clearTouch();
+        syncImeViewport();
     }
 
     void setPaused(boolean isPaused) {
         paused = isPaused;
+        if (isPaused) pan.clearTouch();
+        syncImeViewport();
         long tok = sink.token();
         if (isPaused) {
             cancelScheduledFrame();
@@ -236,6 +259,8 @@ public final class DesktopSessionHost implements
         int prev = focusedWinId;
         focusedWinId = 0;
         imeTargetWinId = 0;
+        pan.clearTouch();
+        syncImeViewport();
         if (prev > 0 && act.isHostAlive()) act.onFocusedWinChanged(prev, 0);
         if (act.isHostAlive()) act.ime.onActiveWindowChanged(0, null);
     }
@@ -291,19 +316,29 @@ public final class DesktopSessionHost implements
 
     /* ======================== INPUT FORWARDING ======================== */
 
-    boolean dispatchTouch(int androidActionMasked, int activePointerId, int count,
-                          int[] pointerIds, float[] xs, float[] ys, int timeMs) {
+    boolean dispatchTouch(MotionEvent event, int activePointerId, int count,
+                          int[] pointerIds, float[] xs, float[] ys) {
         if (!isWmConnected()) return false;
-        int action = DesktopWmLogic.mapAndroidTouchAction(androidActionMasked);
+        int action = DesktopWmLogic.mapAndroidTouchAction(event.getActionMasked());
         if (action < 0) return false;
+        long time = action == DesktopWmLogic.TOUCH_DOWN ? event.getDownTime() : event.getEventTime();
         boolean fastPath = WaylandServer.wmIpcDispatchTouch(
-            action, timeMs, activePointerId, count, pointerIds, xs, ys);
+            action, (int) time, activePointerId, count, pointerIds, xs, ys);
+        // A tap is a candidate until the compositor sees the matching
+        // routed DOWN, whether delivered directly or by the scrolling WM.
+        if (count == 1 && getEffectiveImeWinId() == focusedWinId) {
+            if (act.input.trackImeTouch(pan, event)) syncImeViewport();
+        } else {
+            pan.cancelPendingTouch();
+        }
         if (!fastPath || action == DesktopWmLogic.TOUCH_DOWN) kickVsync();
         return true;
     }
 
     boolean dispatchPointer(int kind, int timeMs, float x, float y, int arg) {
         if (!isWmConnected()) return false;
+        if (kind == DesktopWmLogic.PTR_BTN_DOWN || kind == DesktopWmLogic.PTR_SCROLL_V ||
+                kind == DesktopWmLogic.PTR_SCROLL_H) pan.cancelPendingTouch();
         boolean fastPath = WaylandServer.wmIpcDispatchPointer(kind, timeMs, x, y, arg);
         if (!fastPath) kickVsync();
         return true;
@@ -312,6 +347,7 @@ public final class DesktopSessionHost implements
     boolean dispatchKey(int action, int evdevKey, int effMods, int lockedMods, int timeMs) {
         if (!isWmConnected()) return false;
         int state = action == WaylandKeyHost.KEY_DOWN ? 1 : 0;
+        if (state != 0 && !KeybindingLogic.isModifierEvdev(evdevKey)) pan.cancelPendingTouch();
         WaylandServer.wmIpcSendKey(timeMs, evdevKey, state, effMods, lockedMods);
         kickVsync();
         return true;
@@ -354,6 +390,8 @@ public final class DesktopSessionHost implements
     private void syncImeActiveWindow() {
         int next = getEffectiveImeWinId();
         if (!act.isHostAlive()) return;
+        pan.clearTouch();
+        syncImeViewport();
         act.ime.onActiveWindowChanged(next, WaylandWindowRegistry.getWindowEditor(next));
     }
 
@@ -544,11 +582,12 @@ public final class DesktopSessionHost implements
         for (int i = popupToWin.size() - 1; i >= 0; i--) {
             if (popupToWin.valueAt(i) == winId) popupToWin.removeAt(i);
         }
+        boolean wasImeTarget = getEffectiveImeWinId() == winId;
         if (focusedWinId == winId) {
             focusedWinId = 0;
             act.onFocusedWinChanged(winId, 0);
         }
-        if (imeTargetWinId == winId) {
+        if (wasImeTarget) {
             imeTargetWinId = 0;
             syncImeActiveWindow();
         }
@@ -576,6 +615,7 @@ public final class DesktopSessionHost implements
     @Override
     public void onDesktopEditorChanged(int winId, ImeEditor editor) {
         if (!destroyed && winId > 0 && winId == getEffectiveImeWinId() && act.isHostAlive()) {
+            if (pan.onEditorChanged(editor)) syncImeViewport();
             act.ime.onEditorChanged(editor);
         }
     }
