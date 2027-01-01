@@ -20,6 +20,7 @@ import today.honkai.oronix.core.JsonStream;
 import today.honkai.oronix.core.MirrorLogic;
 import today.honkai.oronix.display.ViewportLayoutLogic;
 import today.honkai.oronix.distro.DesktopEntryLogic;
+import today.honkai.oronix.input.ImePolicyLogic;
 import today.honkai.oronix.core.NixStoreLogic;
 
 /**
@@ -79,6 +80,7 @@ public final class TemplateLogic {
         public Boolean compatSandbox;
         public int scale120;
         public String orientation = "";
+        public String imeMode = "";
         public boolean disableAutoIme;
         public String backMode = "";
         public String windowSize = "";
@@ -91,6 +93,7 @@ public final class TemplateLogic {
                 && compatGlycin == null && compatSandbox == null
                 && scale120 <= 0
                 && (orientation == null || orientation.isEmpty())
+                && (imeMode == null || imeMode.isEmpty())
                 && !disableAutoIme
                 && (backMode == null || backMode.isEmpty())
                 && (windowSize == null || windowSize.isEmpty())
@@ -112,6 +115,7 @@ public final class TemplateLogic {
             dst.compatSandbox = compatSandbox;
             dst.scale120 = ViewportLayoutLogic.clampScale120(scale120);
             dst.orientation = ViewportLayoutLogic.normalizeOrientation(orientation);
+            dst.imeMode = ImePolicyLogic.normalizeImeModeOverride(imeMode);
             dst.disableAutoIme = disableAutoIme;
             dst.backMode = ViewportLayoutLogic.normalizeBackModeOverride(backMode);
             dst.windowSize = ViewportLayoutLogic.normalizeWindowSize(windowSize);
@@ -748,6 +752,7 @@ public final class TemplateLogic {
                     else if ("compatSandbox".equals(fk)) ov.compatSandbox = readNullableBool(js);
                     else if ("scale120".equals(fk)) ov.scale120 = ViewportLayoutLogic.clampScale120((int) js.readLongOrSkip());
                     else if ("orientation".equals(fk) && js.peekNonWs() == '"') ov.orientation = ViewportLayoutLogic.normalizeOrientation(js.readString());
+                    else if ("imeMode".equals(fk) && js.peekNonWs() == '"') ov.imeMode = ImePolicyLogic.normalizeImeModeOverride(js.readString());
                     else if ("disableAutoIme".equals(fk)) ov.disableAutoIme = js.readBooleanOrSkip();
                     else if ("backMode".equals(fk) && js.peekNonWs() == '"') ov.backMode = ViewportLayoutLogic.normalizeBackModeOverride(js.readString());
                     else if ("windowSize".equals(fk) && js.peekNonWs() == '"') ov.windowSize = ViewportLayoutLogic.normalizeWindowSize(js.readString());

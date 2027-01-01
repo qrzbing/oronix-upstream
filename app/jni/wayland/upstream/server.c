@@ -57,7 +57,6 @@ struct window {
     int id, w, h, logical_w, logical_h, client_w, client_h, scale, flags;
     int64_t owner;
     double pan;
-    struct { int64_t ms; double y; } press;
     uint32_t states;
     int limits[4], modal, committed_deco;
     struct wlr_xdg_toplevel_decoration_v1 *deco;
@@ -281,11 +280,6 @@ static void unmapped(struct wl_listener *listener, void *data) {
     struct wlr_surface *s = layer->surface;
     up_device_unmap(&server.devices, s);
     if (server.input.seat->keyboard_state.focused_surface == s) up_focus(&server.input, NULL);
-    struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(s);
-    if (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && xdg->data) {
-        struct window *w = xdg->data;
-        w->press.ms = -1;
-    }
     struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(s);
     if (sub && sub->parent && !sub->parent->mapped) {
         up_publish(&layer->tile, (struct up_tile){0});
@@ -533,11 +527,11 @@ static void draw(struct wlr_surface *s, int sx, int sy, void *data) {
     }
 }
 
-static struct up_viewport desktop_viewport(const struct up_view *v, const struct ime_snapshot *ime) {
+static struct up_viewport desktop_viewport(const struct up_view *v) {
     struct window *w = v->window;
     if (!w->owner) return (struct up_viewport){0};
     struct up_viewport view = {
-        .owner = w->owner, .w = v->w, .h = v->h, .tap_y = -1,
+        .owner = w->owner, .w = v->w, .h = v->h,
         .client_w = v->base->geometry.width, .client_h = v->base->geometry.height
     };
     bool active = w->owner == server.ime.owner && w->id == server.ime.target &&
@@ -545,8 +539,6 @@ static struct up_viewport desktop_viewport(const struct up_view *v, const struct
     if (active) {
         view.bottom = server.ime.bottom;
         view.margin = server.ime.margin;
-        if (server.ime.tap_session == ime->session && server.ime.tap_time_ms >= 0 &&
-                server.ime.tap_time_ms == w->press.ms) view.tap_y = w->press.y;
     }
     return view;
 }
@@ -585,7 +577,7 @@ static void publish_input(const struct up_view *v, const struct up_popups *popup
         }
     }
     w->pan = up_state(w->id, up_has_text(&server.input, base->surface, false),
-                      grab != NULL, popups->reactive, desktop_viewport(v, &ime), ime, surrounding);
+                      grab != NULL, popups->reactive, desktop_viewport(v), ime, surrounding);
 }
 
 static void pointer(struct window *w, const struct up_cmd *cmd);
@@ -759,7 +751,6 @@ static void cancel_device(struct wlr_surface *s, int x, int y, void *data) {
 }
 
 static void blur(struct window *w) {
-    w->press.ms = -1;
     if (server.hover == w) server.hover = NULL;
     wlr_xdg_surface_for_each_surface(w->top->base, cancel_device, NULL);
     up_popup_dismiss(w->top->base);
@@ -781,10 +772,7 @@ static void apply_target(struct window *w, struct up_cmd *cmd) {
     if (w->target) ANativeWindow_release(w->target);
     w->target = cmd->target;
     cmd->target = NULL;
-    if (change || resize) {
-        w->press.ms = -1;
-        w->pan = 0;
-    }
+    if (change || resize) w->pan = 0;
     if (w->owner != cmd->owner) up_set_stage(w->id, (struct up_stage){0});
     w->owner = cmd->owner;
     w->flags = cmd->flags;
@@ -889,15 +877,6 @@ void up_apply(struct up_cmd *cmd) {
         case UP_DEVICE: {
             if (cmd->device.type == DEV_UNLOCK && server.hover == w) server.hover = NULL;
             struct up_view v = input_view(w);
-            const struct up_device_event *ev = &cmd->device;
-            // Either route can arrive first. Once Android has confirmed a
-            // tap, unrelated touches on the shifted view cannot replace it.
-            if (ev->type == DEV_TOUCH && ev->logical && ev->kind == 0 && v.logical_h > 0 &&
-                    w->owner && w->owner == server.ime.owner && w->id == server.ime.target &&
-                    (server.ime.tap_time_ms < 0 || server.ime.tap_time_ms == ev->ms)) {
-                w->press.ms = ev->ms;
-                w->press.y = ev->y * ((double)v.h / v.logical_h);
-            }
             up_device_apply(&server.devices, &w->devices, &v, cmd);
             break;
         }

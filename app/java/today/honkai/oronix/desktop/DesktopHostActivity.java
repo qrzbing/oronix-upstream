@@ -177,8 +177,9 @@ public final class DesktopHostActivity extends Activity implements
     private String wmDisplayName = "";
     private float targetRefreshHz = 60f, appliedSurfaceHz, appliedViewFrameRate;
     private DisplayManager displayManager;
-    private boolean displayListenerRegistered, resumed, exiting, imeVisible;
-    private int safeLeftPx, safeTopPx, safeRightPx, safeBottomPx, imeBottomPx;
+    private boolean displayListenerRegistered, resumed, exiting;
+    Insets safeInsets = Insets.NONE;
+    int imeBottomPx;
     private Object backCb;
 
     private final int[] touchIds = new int[DesktopWmLogic.MAX_TOUCH_POINTERS];
@@ -294,7 +295,6 @@ public final class DesktopHostActivity extends Activity implements
         wmDisplayName = next.wmName;
         sessionHost = new DesktopSessionHost(this, next.session, next.generation, next.wmCmd);
         updateTaskDescription(next.inst, next.appKey);
-        sessionHost.onInsetsChanged(safeLeftPx, safeTopPx, safeRightPx, safeBottomPx, imeBottomPx, imeVisible);
         sessionHost.setPaused(!resumed);
         updateFallbackOverlay(false, "", DesktopWmSupervisor.State.STARTING, sessionHost.desktopWm);
         if (sv != null) {
@@ -754,25 +754,32 @@ public final class DesktopHostActivity extends Activity implements
                 Insets cut = insets.getInsets(WindowInsets.Type.displayCutout());
                 int maxCutDp = DisplayPrefs.getCutoutMaxDp(this);
                 float d = getResources().getDisplayMetrics().density;
-                safeLeftPx = Math.max(sys.left, WaylandTaskController.effectiveCutoutInset(cut.left, maxCutDp, d));
-                safeTopPx = Math.max(sys.top, WaylandTaskController.effectiveCutoutInset(cut.top, maxCutDp, d));
-                safeRightPx = Math.max(sys.right, WaylandTaskController.effectiveCutoutInset(cut.right, maxCutDp, d));
-                safeBottomPx = Math.max(sys.bottom, WaylandTaskController.effectiveCutoutInset(cut.bottom, maxCutDp, d));
-                imeVisible = insets.isVisible(WindowInsets.Type.ime());
-                imeBottomPx = imeVisible ? imeIns.bottom : 0;
-                ime.onImeInsetsChanged(imeVisible);
-                input.onViewportInsetsChanged(imeBottomPx);
-                if (sessionHost != null) sessionHost.onInsetsChanged(safeLeftPx, safeTopPx, safeRightPx, safeBottomPx, imeBottomPx, imeVisible);
+                updateSafeInsets(Insets.of(
+                    Math.max(sys.left, WaylandTaskController.effectiveCutoutInset(cut.left, maxCutDp, d)),
+                    Math.max(sys.top, WaylandTaskController.effectiveCutoutInset(cut.top, maxCutDp, d)),
+                    Math.max(sys.right, WaylandTaskController.effectiveCutoutInset(cut.right, maxCutDp, d)),
+                    Math.max(sys.bottom, WaylandTaskController.effectiveCutoutInset(cut.bottom, maxCutDp, d))));
+                boolean visible = insets.isVisible(WindowInsets.Type.ime());
+                int bottom = visible ? imeIns.bottom : 0;
+                if (bottom != imeBottomPx) {
+                    imeBottomPx = bottom;
+                    if (sessionHost != null) sessionHost.syncImeViewport();
+                }
+                ime.onImeInsetsChanged(visible);
+                input.onViewportInsetsChanged(bottom);
                 return WindowInsets.CONSUMED;
             }
             DisplayCutout dc = insets.getDisplayCutout();
-            safeLeftPx = dc != null ? dc.getSafeInsetLeft() : 0;
-            safeTopPx = dc != null ? dc.getSafeInsetTop() : 0;
-            safeRightPx = dc != null ? dc.getSafeInsetRight() : 0;
-            safeBottomPx = dc != null ? dc.getSafeInsetBottom() : 0;
-            if (sessionHost != null) sessionHost.onInsetsChanged(safeLeftPx, safeTopPx, safeRightPx, safeBottomPx, 0, false);
+            updateSafeInsets(dc == null ? Insets.NONE : Insets.of(dc.getSafeInsetLeft(), dc.getSafeInsetTop(),
+                dc.getSafeInsetRight(), dc.getSafeInsetBottom()));
             return v.onApplyWindowInsets(insets);
         });
+    }
+
+    private void updateSafeInsets(Insets safe) {
+        if (safe.equals(safeInsets)) return;
+        safeInsets = safe;
+        if (sessionHost != null) sessionHost.onSafeInsetsChanged();
     }
 
     /* ======================== 120HZ INPUT ROUTING ======================== */
@@ -812,7 +819,7 @@ public final class DesktopHostActivity extends Activity implements
             touchXs[i] = ev.getX(i);
             touchYs[i] = ev.getY(i);
         }
-        return sessionHost.dispatchTouch(ev, activeId, n, touchIds, touchXs, touchYs);
+        return sessionHost.dispatchTouch(action, activeId, n, touchIds, touchXs, touchYs, (int) ev.getEventTime());
     }
 
     private boolean handleCanvasGenericMotion(MotionEvent ev) {
@@ -1099,7 +1106,7 @@ public final class DesktopHostActivity extends Activity implements
     }
     @Override public boolean isHardwareKeyboardActive() { return ime.isHardwareKeyboardActive(); }
     @Override public void onStartMenuVisibilityChanged(boolean open) {
-        if (sessionHost != null) sessionHost.onStartMenuChanged();
+        if (sessionHost != null) sessionHost.syncImeViewport();
         input.updateKeyBridgeHost();
         syncGamepadFocus(!open && resumed && hasWindowFocus());
         if (!open && sv != null) sv.requestFocus();

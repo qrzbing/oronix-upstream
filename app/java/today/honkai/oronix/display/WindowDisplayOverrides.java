@@ -21,7 +21,7 @@ import today.honkai.oronix.platform.SessionManager;
  *
  * Unifies resolution across window open, parent assignment, appId updates, async PID resolution,
  * and live instance override refreshes with one consistent priority hierarchy for all fields
- * (scale120, appScale120, orientation, disableAutoIme, backMode, windowSize):
+ * (scale120, appScale120, orientation, imeMode, disableAutoIme, backMode, windowSize):
  *   Tier 0: exact Instance AppOverride lookup when (instanceId, appKey) are known;
  *   Tier 1: nearest non-empty value along the parent/ancestor chain (cycle-guarded);
  *   Tier 2: live sibling with matching appId in the same instance;
@@ -33,16 +33,18 @@ final class WindowDisplayOverrides {
     int scale120;           /* 0 = system density */
     int appScale120;        /* explicit per-app scale from AppOverride; 0 = inherited */
     String orientation = ""; /* "" | landscape | portrait */
+    String imeMode = "";    /* "" = inherit global | pan | overlay */
     boolean disableAutoIme;
     String backMode = "";   /* "" = inherit global | esc | nav_back | background | double_close | ignore */
     String windowSize = ""; /* resolved from AppOverride / parent / sibling */
     String liveWindowSize;  /* non-null when overridden live from RunningTasksDialog */
 
-    /** Immutable snapshot of all resolved fields, distinguishing visual/IME changes from backMode-only changes. */
+    /** Immutable snapshot of all 7 resolved fields, distinguishing visual/IME changes from backMode-only changes. */
     static final class Snapshot {
         final int scale120;
         final int appScale120;
         final String orientation;
+        final String imeMode;
         final boolean disableAutoIme;
         final String backMode;
         final String windowSize;
@@ -51,6 +53,7 @@ final class WindowDisplayOverrides {
             this.scale120 = d.scale120;
             this.appScale120 = d.appScale120;
             this.orientation = d.orientation;
+            this.imeMode = d.imeMode;
             this.disableAutoIme = d.disableAutoIme;
             this.backMode = d.backMode;
             this.windowSize = d.windowSize;
@@ -60,6 +63,7 @@ final class WindowDisplayOverrides {
             return d.scale120 != scale120
                 || d.appScale120 != appScale120
                 || !d.orientation.equals(orientation)
+                || !d.imeMode.equals(imeMode)
                 || d.disableAutoIme != disableAutoIme
                 || !d.windowSize.equals(windowSize);
         }
@@ -77,6 +81,7 @@ final class WindowDisplayOverrides {
         scale120 = 0;
         appScale120 = 0;
         orientation = "";
+        imeMode = "";
         disableAutoIme = false;
         backMode = "";
         windowSize = "";
@@ -86,6 +91,7 @@ final class WindowDisplayOverrides {
         return scale120 > 0
             && appScale120 > 0
             && !orientation.isEmpty()
+            && !imeMode.isEmpty()
             && disableAutoIme
             && !backMode.isEmpty()
             && !windowSize.isEmpty();
@@ -95,6 +101,7 @@ final class WindowDisplayOverrides {
         scale120 = inst.effectiveAppScale120(appKey);
         appScale120 = inst.explicitAppScale120(appKey);
         orientation = inst.effectiveAppOrientation(appKey);
+        imeMode = inst.effectiveAppImeModeOverride(appKey);
         disableAutoIme = inst.isAppAutoImeDisabled(appKey);
         backMode = inst.effectiveAppBackModeOverride(appKey);
         windowSize = inst.effectiveAppWindowSize(appKey);
@@ -105,6 +112,7 @@ final class WindowDisplayOverrides {
         if (scale120 == 0 && src.scale120 > 0) scale120 = src.scale120;
         if (appScale120 == 0 && src.appScale120 > 0) appScale120 = src.appScale120;
         if (orientation.isEmpty() && !src.orientation.isEmpty()) orientation = src.orientation;
+        if (imeMode.isEmpty() && !src.imeMode.isEmpty()) imeMode = src.imeMode;
         if (!disableAutoIme && src.disableAutoIme) disableAutoIme = true;
         if (backMode.isEmpty() && !src.backMode.isEmpty()) backMode = src.backMode;
         if (windowSize.isEmpty() && !src.windowSize.isEmpty()) windowSize = src.windowSize;
@@ -115,6 +123,7 @@ final class WindowDisplayOverrides {
         if (scale120 == 0 && ov.scale120 > 0) scale120 = ov.scale120;
         if (appScale120 == 0 && ov.scale120 > 0) appScale120 = ov.scale120;
         if (orientation.isEmpty() && ov.orientation != null && !ov.orientation.isEmpty()) orientation = ov.orientation;
+        if (imeMode.isEmpty() && ov.imeMode != null && !ov.imeMode.isEmpty()) imeMode = ov.imeMode;
         if (!disableAutoIme && ov.disableAutoIme) disableAutoIme = true;
         if (backMode.isEmpty() && ov.backMode != null && !ov.backMode.isEmpty()) backMode = ov.backMode;
         if (windowSize.isEmpty() && ov.windowSize != null && !ov.windowSize.isEmpty()) {
@@ -145,7 +154,7 @@ final class WindowDisplayOverrides {
         WaylandActivity act = e != null ? e.activity : null;
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
         applyOrientation(act, e.display.orientation, true);
-        act.applyDisplaySettings(true);
+        act.applyDisplaySettings();
     }
 
     static String resolveWindowBackMode(Context ctx, WaylandWindowRegistry.WindowEntry e) {

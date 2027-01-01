@@ -601,12 +601,11 @@ Java_today_honkai_oronix_WaylandServer_nativeDesktopFreeOverlay(
 
 JNIEXPORT void JNICALL
 Java_today_honkai_oronix_WaylandServer_desktopImeViewport(
-    JNIEnv *env, jclass cls, jlong owner, jint target, jint bottom, jint margin, jint session, jlong tapTimeMs) {
+    JNIEnv *env, jclass cls, jlong owner, jint target, jint bottom, jint margin) {
     (void)env; (void)cls;
     if (owner <= 0 || bottom < 0 || margin < 0) return;
     up_post((struct up_cmd){ .type = UP_DESKTOP_IME,
-        .ime = { .owner = owner, .target = target, .bottom = bottom, .margin = margin,
-                 .tap_session = (uint32_t)session, .tap_time_ms = tapTimeMs } });
+        .ime = { .owner = owner, .target = target, .bottom = bottom, .margin = margin } });
 }
 
 JNIEXPORT void JNICALL
@@ -735,7 +734,7 @@ JNIEXPORT jboolean JNICALL
 Java_today_honkai_oronix_WaylandServer_nativeWmIpcStart(
     JNIEnv *env, jclass cls, jlong ownerToken, jstring jSockPath,
     jint canvasW, jint canvasH, jint densityDpi, jint refreshMhz,
-    jint safeL, jint safeT, jint safeR, jint safeB, jint imeBottom, jint flags) {
+    jint safeL, jint safeT, jint safeR, jint safeB) {
     (void)cls;
     if (ownerToken <= 0 || !jSockPath) return JNI_FALSE;
     char sock_buf[sizeof(((struct sockaddr_un *)0)->sun_path)];
@@ -752,8 +751,6 @@ Java_today_honkai_oronix_WaylandServer_nativeWmIpcStart(
         .safe_t      = safeT > 0 ? (uint32_t)safeT : 0U,
         .safe_r      = safeR > 0 ? (uint32_t)safeR : 0U,
         .safe_b      = safeB > 0 ? (uint32_t)safeB : 0U,
-        .ime_bottom  = imeBottom > 0 ? (uint32_t)imeBottom : 0U,
-        .flags       = (uint32_t)flags,
     };
     struct wl_wm_ipc_cbs cbs = {
         .on_client_state        = jni_wm_on_client_state,
@@ -786,7 +783,7 @@ JNIEXPORT void JNICALL
 Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendOutput(
     JNIEnv *env, jclass cls,
     jint canvasW, jint canvasH, jint densityDpi, jint refreshMhz,
-    jint safeL, jint safeT, jint safeR, jint safeB, jint imeBottom, jint flags) {
+    jint safeL, jint safeT, jint safeR, jint safeB) {
     (void)env; (void)cls;
     struct orwm_h2c_output out = {
         .canvas_w    = canvasW > 0 ? (uint32_t)canvasW : 0U,
@@ -797,8 +794,6 @@ Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendOutput(
         .safe_t      = safeT > 0 ? (uint32_t)safeT : 0U,
         .safe_r      = safeR > 0 ? (uint32_t)safeR : 0U,
         .safe_b      = safeB > 0 ? (uint32_t)safeB : 0U,
-        .ime_bottom  = imeBottom > 0 ? (uint32_t)imeBottom : 0U,
-        .flags       = (uint32_t)flags,
     };
     wl_wm_ipc_send_output(&out);
 }

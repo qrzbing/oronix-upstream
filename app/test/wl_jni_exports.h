@@ -24,7 +24,7 @@ JNIEXPORT jlong JNICALL Java_today_honkai_oronix_WaylandServer_nativeStreamSinkO
 JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcStart(
     JNIEnv *env, jclass cls, jlong ownerToken, jstring jSockPath,
     jint canvasW, jint canvasH, jint densityDpi, jint refreshMhz,
-    jint safeL, jint safeT, jint safeR, jint safeB, jint imeBottom, jint flags);
+    jint safeL, jint safeT, jint safeR, jint safeB);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcStop(
     JNIEnv *env, jclass cls, jlong ownerToken);
 JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_nativeAttachSurface(

@@ -663,29 +663,45 @@ static void desktop_pan(struct client *c, struct xdg_surface *parent) {
     shm_commit(c, c->surface, 160, 100);
     host_desktop_point(140, 160, ORWM_TOUCH_DOWN, 12);
     host_desktop_point(140, 160, ORWM_TOUCH_UP, 15);
-    host_desktop_fallback(0, 12); // actual DOWN forwarded by the WM
+    // A tap does not stand in for a missing caret, in either routing order.
+    host_desktop_panel(180);
     sync_client(c);
     sync_client(c);
-    host_desktop_expect_pan(52, 200);
-    int downs = c->downs;
-    host_desktop_point(140, 104, ORWM_TOUCH_DOWN, 32);
-    while (c->downs == downs) assert(wl_display_dispatch(c->display) >= 0);
-    assert(c->touch_x == wl_fixed_from_int(70) && c->touch_y == wl_fixed_from_int(78));
-    assert(c->pointer_x == c->touch_x && c->pointer_y == c->touch_y);
-    host_desktop_point(0, 0, ORWM_TOUCH_CANCEL, 40);
-    host_desktop_fallback(4, 12); // a delayed tap for the disabled editor
-    sync_client(c);
-    sync_client(c);
-    host_desktop_expect_pan(0, 200);
-    // During scrolling the WM can return DOWN after Android has already
-    // confirmed the tap and shown the keyboard. Match the event in either order.
-    host_desktop_fallback(0, 98);
-    sync_client(c);
+    host_desktop_place(300, 100, 320, 200);
+    host_desktop_check_pan(0, 200);
     host_desktop_point(140, 160, ORWM_TOUCH_DOWN, 98);
     host_desktop_point(140, 160, ORWM_TOUCH_UP, 100);
     sync_client(c);
     sync_client(c);
+    host_desktop_place(300, 100, 320, 200);
+    host_desktop_check_pan(0, 200);
+
+    ti = zwp_text_input_manager_v3_get_text_input(c->text, c->seat);
+    zwp_text_input_v3_enable(ti);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    ime = host_wait_editor(5, 1, NULL);
+    assert(!ime.width && !ime.height);
+    host_desktop_place(300, 100, 320, 200);
+    host_desktop_check_pan(0, 200);
+    zwp_text_input_v3_set_cursor_rectangle(ti, 70, 78, 0, 2);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    ime = host_wait_editor(5, 2, NULL);
+    assert(ime.y == 204 && ime.height == 4);
     host_desktop_expect_pan(52, 200);
+    int downs = c->downs;
+    host_desktop_point(140, 104, ORWM_TOUCH_DOWN, 132);
+    while (c->downs == downs) assert(wl_display_dispatch(c->display) >= 0);
+    assert(c->touch_x == wl_fixed_from_int(70) && c->touch_y == wl_fixed_from_int(78));
+    assert(c->pointer_x == c->touch_x && c->pointer_y == c->touch_y);
+    host_desktop_point(0, 0, ORWM_TOUCH_CANCEL, 140);
+    zwp_text_input_v3_disable(ti);
+    zwp_text_input_v3_commit(ti);
+    sync_client(c);
+    host_wait_editor(0, 0, NULL);
+    host_desktop_expect_pan(0, 200);
+    zwp_text_input_v3_destroy(ti);
     host_desktop_panel(0);
     xdg_surface_set_window_geometry(parent, 0, 0, 320, 200);
     shm_commit(c, c->surface, 320, 200);
@@ -798,13 +814,13 @@ static void transitions(struct client *c, struct xdg_surface *parent, struct xdg
     zwp_text_input_v3_set_cursor_rectangle(ti, 140, 155, 2, 18);
     zwp_text_input_v3_commit(ti);
     sync_client(c);
-    host_wait_editor(5, 1, NULL);
+    host_wait_editor(6, 1, NULL);
     int before = c->configures;
     host_desktop_panel(180);
-    assert(host_wait_editor(5, 1, NULL).y == 190);
+    assert(host_wait_editor(6, 1, NULL).y == 190);
     host_desktop_expect_pan(65, 200);
     host_desktop_panel(0);
-    assert(host_wait_editor(5, 1, NULL).y == 255);
+    assert(host_wait_editor(6, 1, NULL).y == 255);
     sync_client(c);
     assert(c->configures == before && !pd.done && pd.configured == 2);
     zwp_text_input_v3_disable(ti);

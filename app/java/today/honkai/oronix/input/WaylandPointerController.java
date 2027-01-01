@@ -2,7 +2,6 @@ package today.honkai.oronix.input;
 
 import android.content.Context;
 import android.os.SystemClock;
-import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceView;
@@ -39,7 +38,6 @@ final class WaylandPointerController {
     private final TrackpadGestureController tpGesture;
     private final StylusSessionController stylus;
     private final OplusPencilReceiver pencilReceiver;
-    WaylandInputController.GuestTouchListener guestTouchListener;
 
     private boolean resumed = false, windowFocused = false, surfaceAttached = false;
     private boolean mmbDragActive = false, trackpadMode = false, trackpadGestureActive = false, trackpadMmbActive = false;
@@ -267,7 +265,6 @@ final class WaylandPointerController {
     }
 
     void cancelAllActiveTouches(int now) {
-        cancelPendingTouch();
         stylus.cancelAllActiveTouches(now);
         if (trackpadGestureActive || trackpadAdapter.getLogic().isActive()) {
             trackpadAdapter.getLogic().cancel(now);
@@ -286,7 +283,6 @@ final class WaylandPointerController {
     }
 
     void cancelActiveGestures(int now) {
-        cancelPendingTouch();
         stylus.clearHoverStreamFlag();
         stylus.resetLogicLifecycle(now);
         trackpadAdapter.reset(now);
@@ -308,15 +304,8 @@ final class WaylandPointerController {
 
     /* ======================== MOTION EVENT DISPATCH ======================== */
 
-    void cancelPendingTouch() {
-        if (guestTouchListener != null) guestTouchListener.cancelPendingTouch();
-    }
-
     boolean handleTouchOrMouse(int popupId, MotionEvent ev) {
         if (host.getActiveWinId() <= 0 || ev == null || ev.getPointerCount() <= 0) return false;
-        int action = ev.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
-                || action == MotionEvent.ACTION_CANCEL) cancelPendingTouch();
         if (CapturedMouseController.isPhysicalMouseEvent(ev)) {
             return mouse.handlePhoneMouseTouch(popupId, ev, tpGesture);
         }
@@ -506,10 +495,6 @@ final class WaylandPointerController {
             }
             return;
         }
-        if (guestTouchListener != null && popupId == 0 && ev != null && ev.getPointerCount() == 1
-                && ev.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
-            guestTouchListener.onGuestTouch(ev);
-        }
         if (emu.isActive()) { emu.onFrame(t); return; }
         if (nativeTouchActive && wid > 0) WaylandServer.touch(wid, popupId, 3, t, 0, 0f, 0f);
         if (nativeTouchActive && stylus.activeGuestTouchCount() == 0) {
@@ -519,7 +504,6 @@ final class WaylandPointerController {
     }
 
     private void handleLogicTouchCancel(int popupId, long timeMs) {
-        cancelPendingTouch();
         if (trackpadGestureActive || trackpadAdapter.getLogic().isActive()) {
             trackpadAdapter.getLogic().cancel(timeMs);
             trackpadGestureActive = false;
@@ -617,7 +601,6 @@ final class WaylandPointerController {
     }
 
     private void suppressSoftCursorAndTrackpad(long timeMs) {
-        cancelPendingTouch();
         if (trackpadGestureActive || trackpadAdapter.getLogic().isActive()) {
             trackpadAdapter.getLogic().cancel(timeMs);
             trackpadGestureActive = false;

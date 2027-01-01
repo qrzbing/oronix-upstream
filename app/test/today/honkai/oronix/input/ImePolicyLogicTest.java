@@ -34,6 +34,22 @@ public final class ImePolicyLogicTest {
             && !ImePolicyLogic.containsNonAscii(null), "ascii/empty/null only");
         check(ImePolicyLogic.containsNonAscii("你好") && ImePolicyLogic.containsNonAscii("a，b"), "detects non-ascii");
 
+        check("pan".equals(ImePolicyLogic.normalizeImeMode(null))
+            && "pan".equals(ImePolicyLogic.normalizeImeMode("bogus"))
+            && "pan".equals(ImePolicyLogic.normalizeImeMode("resize"))
+            && "overlay".equals(ImePolicyLogic.normalizeImeMode("overlay")), "global keyboard avoidance");
+        check("".equals(ImePolicyLogic.normalizeImeModeOverride(null))
+            && "".equals(ImePolicyLogic.normalizeImeModeOverride("bogus"))
+            && "pan".equals(ImePolicyLogic.normalizeImeModeOverride("resize")), "legacy app policy");
+        check(ImePolicyLogic.imePanInset(420, "pan", "") == 420
+            && ImePolicyLogic.imePanInset(420, "overlay", "") == 0
+            && ImePolicyLogic.imePanInset(420, "pan", "overlay") == 0
+            && ImePolicyLogic.imePanInset(420, "overlay", "pan") == 420
+            && ImePolicyLogic.imePanInset(420, "overlay", "resize") == 420,
+            "changing the policy takes effect with an unchanged keyboard inset");
+        check(ImePolicyLogic.imePanInset(0, "pan", "pan") == 0
+            && ImePolicyLogic.imePanInset(-1, "overlay", "pan") == 0, "no overlap");
+
         /* 5. Qt QAbstractItemView type-ahead IME vs real text editors/terminals */
         check(ImePolicyLogic.isNonTextItemViewIme(false, 7, 0, 60, 60), "Krita brush preset cell suppressed");
         check(ImePolicyLogic.isNonTextItemViewIme(false, 0, 0, 60, 60), "Krita brush preset re-enable suppressed");

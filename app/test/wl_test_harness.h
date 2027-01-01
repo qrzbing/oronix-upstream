@@ -214,7 +214,7 @@ JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopFreeO
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopVsync(
     JNIEnv *, jclass, jlong, jlong);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_desktopImeViewport(
-    JNIEnv *, jclass, jlong, jint, jint, jint, jint, jlong);
+    JNIEnv *, jclass, jlong, jint, jint, jint);
 JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_desktopDropPoint(
     JNIEnv *, jclass, jlong, jint, jfloat, jfloat, jfloatArray);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeDesktopUpdateCursor(
@@ -226,7 +226,7 @@ JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcIsC
 JNIEXPORT jboolean JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcWantsVsync(
     JNIEnv *, jclass);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendOutput(
-    JNIEnv *, jclass, jint, jint, jint, jint, jint, jint, jint, jint, jint, jint);
+    JNIEnv *, jclass, jint, jint, jint, jint, jint, jint, jint, jint);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendWinMeta(
     JNIEnv *, jclass, jboolean, jint, jint, jint, jint, jint, jstring, jstring);
 JNIEXPORT void JNICALL Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendWinClose(

@@ -47,6 +47,8 @@ import today.honkai.oronix.gpu.GpuDeviceProbe;
 import today.honkai.oronix.gpu.TurnipActivity;
 import today.honkai.oronix.gpu.TurnipLogic;
 import today.honkai.oronix.gpu.TurnipStore;
+import today.honkai.oronix.input.ImePolicyLogic;
+import today.honkai.oronix.input.InputPrefs;
 import today.honkai.oronix.platform.PlatformPrefs;
 import today.honkai.oronix.platform.ReliabilityMonitor;
 import today.honkai.oronix.platform.ReliabilityUi;
@@ -942,12 +944,22 @@ public final class MainActivity extends OronixActivity {
         }
         FormBuilder.into(this, p, settingsListHost).card(4, card -> {
             for (SettingsSearchLogic.Entry hit : hits) {
-                card.nav(
-                    hit.title,
-                    SettingsSearchLogic.formatBreadcrumb(hit.groupTitle, hit.subtitle),
-                    () -> openSettingsSearchTarget(hit.targetId));
+                String subtitle = SettingsSearchLogic.formatBreadcrumb(hit.groupTitle, hit.subtitle);
+                if (SettingsSearchLogic.TARGET_IME_MODE.equals(hit.targetId)) {
+                    addImePanToggle(card, subtitle);
+                } else {
+                    card.nav(hit.title, subtitle, () -> openSettingsSearchTarget(hit.targetId));
+                }
             }
         });
+    }
+
+    private void addImePanToggle(FormBuilder.CardBuilder card, String subtitle) {
+        card.toggle(I18n.t(S.main_set_ime_mode), subtitle,
+            ImePolicyLogic.IME_MODE_PAN.equals(InputPrefs.getImeMode(this)), on -> {
+                InputPrefs.setImeMode(this, on ? ImePolicyLogic.IME_MODE_PAN : ImePolicyLogic.IME_MODE_OVERLAY);
+                WaylandServer.refreshDisplaySettings();
+            });
     }
 
     private void showThemePickerDialog() {
@@ -1188,19 +1200,21 @@ public final class MainActivity extends OronixActivity {
                     SettingsSectionActivity.extDisplaySummary(this),
                     () -> openSettingsSection(SettingsSectionActivity.SECTION_EXT_DISPLAY)))
             /* 3. Input & Keyboard */
-            .section(I18n.t(S.main_sec_input_keyboard), card -> card
-                .nav(I18n.t(S.main_set_input_controls), null,
+            .section(I18n.t(S.main_sec_input_keyboard), card -> {
+                card.nav(I18n.t(S.main_set_input_controls), null,
                     PrefsStore.inputControlsSummary(this),
-                    () -> openSettingsSection(SettingsSectionActivity.SECTION_INPUT_CONTROLS))
-                .nav(I18n.t(S.main_set_keybindings), null,
+                    () -> openSettingsSection(SettingsSectionActivity.SECTION_INPUT_CONTROLS));
+                card.nav(I18n.t(S.main_set_keybindings), null,
                     SettingsSectionActivity.keybindingsSummary(this),
-                    () -> openSettingsSection(SettingsSectionActivity.SECTION_KEYBINDINGS))
-                .nav(I18n.t(S.main_set_back_mode), null,
+                    () -> openSettingsSection(SettingsSectionActivity.SECTION_KEYBINDINGS));
+                addImePanToggle(card, I18n.t(S.main_set_ime_mode_sub));
+                card.nav(I18n.t(S.main_set_back_mode), null,
                     DisplayPrefs.backModeLabel(DisplayPrefs.getBackMode(this)),
-                    () -> openSettingsSection(SettingsSectionActivity.SECTION_BACK_MODE))
-                .nav(I18n.t(S.main_set_gamepad), null,
+                    () -> openSettingsSection(SettingsSectionActivity.SECTION_BACK_MODE));
+                card.nav(I18n.t(S.main_set_gamepad), null,
                     SettingsSectionActivity.gamepadSummary(this),
-                    () -> openSettingsSection(SettingsSectionActivity.SECTION_GAMEPAD)))
+                    () -> openSettingsSection(SettingsSectionActivity.SECTION_GAMEPAD));
+            })
             /* 4. Components, Drivers & Extensions */
             .section(I18n.t(S.main_sec_components_ext), card -> card
                 .nav(I18n.t(S.main_set_gpu_drivers), gpuDriversSub, gpuDriversVal,

@@ -80,39 +80,40 @@ public final class ConfigBundleLogic {
     static final int FLAG_TRIM_EXPORT         = 1 << 4;
 
     static final int NORM_NONE = 0;
-    /* Dense string normalizer IDs (1..27) for compact tableswitch dispatch. */
+    /* Dense string normalizer IDs (1..28) for compact tableswitch dispatch. */
     static final int NORM_APP_LANG = 1;
     static final int NORM_THEME = 2;
     static final int NORM_STATUS_BAR_MODE = 3;
-    static final int NORM_BACK_MODE = 4;
-    static final int NORM_HUD_POSITION = 5;
-    static final int NORM_EXT_DISPLAY_MODE = 6;
-    static final int NORM_EXT_RESOLUTION = 7;
-    static final int NORM_EXT_DOCK_POS = 8;
-    static final int NORM_HW_KBD_MODE = 9;
-    static final int NORM_LOCAL_HW_KBD_IME_WIN = 10;
-    static final int NORM_FILE_DIALOG_MODE = 11;
-    static final int NORM_TOUCH_MODE = 12;
-    static final int NORM_KEYBINDINGS = 13;
-    static final int NORM_KEYBRIDGE_SCOPE = 14;
-    static final int NORM_AUDIO_FOCUS_POLICY = 15;
-    static final int NORM_MIC_PRESET = 16;
-    static final int NORM_EXT_TABLET_MODE = 17;
-    static final int NORM_EXT_TABLET_CURSOR_STYLE = 18;
-    static final int NORM_MIRROR = 19;
-    static final int NORM_GH_MIRROR_MODE = 20;
-    static final int NORM_GH_CUSTOM_MIRROR = 21;
-    static final int NORM_USER_AGENT = 22;
-    static final int NORM_PROXY = 23;
-    static final int NORM_HOST_GPU_MODE = 24;
-    static final int NORM_LANG = 25;
-    static final int NORM_VK_ICD = 26;
-    static final int NORM_BINDS = 27;
-    /* Int & float normalizer IDs (28..31). */
-    static final int NORM_CUTOUT_MAX_DP = 28;
-    static final int NORM_TRACKPAD_SENSITIVITY = 29;
-    static final int NORM_MOD_RAIL_Y = 30;
-    static final int NORM_EXT_TABLET_AREA_SCALE = 31;
+    static final int NORM_IME_MODE = 4;
+    static final int NORM_BACK_MODE = 5;
+    static final int NORM_HUD_POSITION = 6;
+    static final int NORM_EXT_DISPLAY_MODE = 7;
+    static final int NORM_EXT_RESOLUTION = 8;
+    static final int NORM_EXT_DOCK_POS = 9;
+    static final int NORM_HW_KBD_MODE = 10;
+    static final int NORM_LOCAL_HW_KBD_IME_WIN = 11;
+    static final int NORM_FILE_DIALOG_MODE = 12;
+    static final int NORM_TOUCH_MODE = 13;
+    static final int NORM_KEYBINDINGS = 14;
+    static final int NORM_KEYBRIDGE_SCOPE = 15;
+    static final int NORM_AUDIO_FOCUS_POLICY = 16;
+    static final int NORM_MIC_PRESET = 17;
+    static final int NORM_EXT_TABLET_MODE = 18;
+    static final int NORM_EXT_TABLET_CURSOR_STYLE = 19;
+    static final int NORM_MIRROR = 20;
+    static final int NORM_GH_MIRROR_MODE = 21;
+    static final int NORM_GH_CUSTOM_MIRROR = 22;
+    static final int NORM_USER_AGENT = 23;
+    static final int NORM_PROXY = 24;
+    static final int NORM_HOST_GPU_MODE = 25;
+    static final int NORM_LANG = 26;
+    static final int NORM_VK_ICD = 27;
+    static final int NORM_BINDS = 28;
+    /* Int & float normalizer IDs (29..32). */
+    static final int NORM_CUTOUT_MAX_DP = 29;
+    static final int NORM_TRACKPAD_SENSITIVITY = 30;
+    static final int NORM_MOD_RAIL_Y = 31;
+    static final int NORM_EXT_TABLET_AREA_SCALE = 32;
 
     static final int EXP_PLAIN = 0;
     static final int EXP_FILE_DIALOG = 1;
@@ -190,12 +191,13 @@ public final class ConfigBundleLogic {
         int omitBoth = FLAG_OMIT_EMPTY_RAW | FLAG_OMIT_EMPTY_NORM;
         List<ScalarField> o = new ArrayList<>(64);
 
-        /* SEC_DISPLAY (39) */
+        /* SEC_DISPLAY (40) */
         SECTION_START[SEC_DISPLAY] = o.size();
         addStr(o, "appLang", "app_lang", "", NORM_APP_LANG, 0, EXP_PLAIN, IMP_APP_LANG);
         addStr(o, "theme", "theme", THEME_SYSTEM, NORM_THEME, 0, EXP_PLAIN, IMP_THEME);
         addStr(o, "statusBarMode", "wayland_status_bar", ViewportLayoutLogic.STATUS_BAR_LANDSCAPE, NORM_STATUS_BAR_MODE);
         o.add(new ScalarField("cutoutMaxDp", "wayland_cutout_max_dp", TYPE_INT, 0, NORM_CUTOUT_MAX_DP, 0, EXP_PLAIN, IMP_PLAIN));
+        addStr(o, "imeMode", "wayland_ime_mode", ImePolicyLogic.IME_MODE_PAN, NORM_IME_MODE);
         addStr(o, "backMode", "wayland_back_mode", ViewportLayoutLogic.BACK_MODE_ESC, NORM_BACK_MODE);
         addBool(o, "hudEnabled", "wayland_hud_enabled", false);
         addStr(o, "hudPosition", "wayland_hud_position", HudLogic.POS_TOP_END, NORM_HUD_POSITION);
@@ -278,6 +280,7 @@ public final class ConfigBundleLogic {
             case NORM_APP_LANG: return I18n.normalizeConfiguredTag(raw);
             case NORM_THEME: return normalizeTheme(raw);
             case NORM_STATUS_BAR_MODE: return ViewportLayoutLogic.normalizeStatusBarMode(raw);
+            case NORM_IME_MODE: return ImePolicyLogic.normalizeImeMode(raw);
             case NORM_BACK_MODE: return ViewportLayoutLogic.normalizeBackMode(raw);
             case NORM_HUD_POSITION: return HudLogic.normalizePosition(raw);
             case NORM_EXT_DISPLAY_MODE: return ExternalDisplayLogic.normalizeExtDisplayMode(raw);
@@ -854,6 +857,8 @@ public final class ConfigBundleLogic {
             if (ovSc > 0) w.fieldInt("scale120", ovSc);
             String orient = ViewportLayoutLogic.normalizeOrientation(ov.orientation);
             if (!orient.isEmpty()) w.fieldStr("orientation", orient);
+            String ime = ImePolicyLogic.normalizeImeModeOverride(ov.imeMode);
+            if (!ime.isEmpty()) w.fieldStr("imeMode", ime);
             if (ov.disableAutoIme) w.fieldBool("disableAutoIme", true);
             String back = ViewportLayoutLogic.normalizeBackModeOverride(ov.backMode);
             if (!back.isEmpty()) w.fieldStr("backMode", back);

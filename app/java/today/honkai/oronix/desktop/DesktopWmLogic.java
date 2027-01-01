@@ -17,9 +17,6 @@ public final class DesktopWmLogic {
     public static final int    MAX_WM_CMD_LEN    = 1024;
     public static final int    MAX_TOUCH_POINTERS = 10; /* ORWM_MAX_TOUCH */
 
-    /* H2C output flags (ORWM_OUT_FLAG_*) */
-    public static final int OUT_FLAG_IME_VISIBLE = 1 << 0;
-
     /* H2C window meta flags (ORWM_WIN_FLAG_*) */
     public static final int WIN_FLAG_X11         = 1 << 0;
     public static final int WIN_FLAG_MODAL       = 1 << 1;

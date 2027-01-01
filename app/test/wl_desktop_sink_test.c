@@ -24,14 +24,20 @@ static void init_sink_env(void) {
 
 static void desktop_projection(void) {
     struct up_stage stage = { .x = 70, .y = 100, .w = 320, .h = 200, .canvas_w = 640, .canvas_h = 400 };
-    struct up_viewport view = { .w = 640, .h = 400, .bottom = 180, .margin = 12, .tap_y = 320 };
+    struct up_viewport view = { .w = 640, .h = 400, .bottom = 180, .margin = 12 };
     struct ime_snapshot ime = {0};
-    // A routed tap in window pixels only moves the view. Never invent a caret.
-    assert(up_project_editor(stage, view, &ime) == 104);
-    assert(!ime.x && !ime.y && !ime.width && !ime.height);
-    view.tap_y = -1;
+    // A missing caret leaves the column at its original position.
     assert(up_project_editor(stage, view, &ime) == 0);
-    view.tap_y = 320;
+    assert(!ime.x && !ime.y && !ime.width && !ime.height);
+    ime = (struct ime_snapshot){ .x = 640, .y = 320, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 0);
+    ime = (struct ime_snapshot){ .x = 20, .y = 400, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 0);
+    // Overlay still projects a real caret into desktop coordinates.
+    view.bottom = 0;
+    ime = (struct ime_snapshot){ .x = 20, .y = 320, .height = 20 };
+    assert(up_project_editor(stage, view, &ime) == 0 && ime.x == 80 && ime.y == 260);
+    view.bottom = 180;
     ime = (struct ime_snapshot){ .x = 20, .y = 60, .height = 20 };
     assert(up_project_editor(stage, view, &ime) == 0 && ime.x == 80 && ime.y == 130);
     view.bottom = 298; // gap smaller than the caret
@@ -68,19 +74,20 @@ static void scene_snapshot(void) {
     assert(layers[1].dst_x == 60 && layers[1].dst_y == 35 && layers[1].dst_w == 80);
     wlgpu_win_unref(layers[0].gw);
     wlgpu_win_unref(layers[1].gw);
-    struct up_viewport view = { .w = 100, .h = 50, .bottom = 530, .tap_y = 37.5 };
-    assert(up_state(id, false, false, false, view, (struct ime_snapshot){0}, NULL) == 10);
+    struct up_viewport view = { .w = 100, .h = 50, .bottom = 530 };
+    assert(up_state(id, true, false, false, view,
+                    (struct ime_snapshot){ .y = 35, .height = 2, .width = 1 }, NULL) == 9.5);
     up_publish(&b, (struct up_tile){NULL, child, id, 7, 2, 25, 10, 40, 20, 100, 50});
     iv[WLGPU_SCENE_I_FLAGS] = WLGPU_SCENE_FLAG_INCLUDE_POPUPS;
     assert(wl_desktop_expand_scene_cb(iv, fv, 1, layers, 2, 800, 600, NULL) == 2);
-    assert(layers[0].dst_y == -5 && layers[1].dst_y == 15);
+    assert(layers[0].dst_y == -4 && layers[1].dst_y == 16);
     assert(layers[1].clip_y == 15 && layers[1].clip_h == 100);
     wlgpu_win_unref(layers[1].gw);
     iv[WLGPU_SCENE_I_TYPE] = WLGPU_SCENE_TYPE_WAYLAND_POPUP;
     iv[WLGPU_SCENE_I_SUB_TARGET] = 7;
     fv[WLGPU_SCENE_F_DST_W] = fv[WLGPU_SCENE_F_DST_H] = 2;
     assert(wl_desktop_expand_scene_cb(iv, fv, 1, &layers[1], 1, 800, 600, NULL) == 1);
-    assert(layers[1].gw == child && layers[1].dst_y == 15);
+    assert(layers[1].gw == child && layers[1].dst_y == 16);
     up_publish(&a, (struct up_tile){0});
     up_publish(&b, (struct up_tile){0});
     wlgpu_win_destroy(&root);

@@ -41,7 +41,7 @@ public final class ImeEditor {
     }
 
     public boolean hasCursor() {
-        return width > 0 || height > 0;
+        return width >= 0 && height >= 0 && (width > 0 || height > 0);
     }
 
     @Override public String toString() {

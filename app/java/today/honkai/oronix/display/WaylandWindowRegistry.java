@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 import today.honkai.oronix.WaylandServer;
 import today.honkai.oronix.distro.Instance;
 import today.honkai.oronix.input.ImeEditor;
+import today.honkai.oronix.input.ImePolicyLogic;
+import today.honkai.oronix.input.InputPrefs;
 import today.honkai.oronix.platform.AppProcessRunner;
 import today.honkai.oronix.platform.ProcInstanceMapper;
 import today.honkai.oronix.platform.SessionManager;
@@ -62,6 +64,7 @@ public final class WaylandWindowRegistry {
         void onDesktopPopupClosed(int winId, int popupId);
         void onDesktopEditorChanged(int winId, ImeEditor editor);
         void onDesktopPointerLockChanged(int winId, boolean locked);
+        void onDesktopWindowSettingsChanged(int winId);
         void onDesktopDisplaySettingsChanged();
         void onDesktopServerStopped();
     }
@@ -281,7 +284,22 @@ public final class WaylandWindowRegistry {
     public static String effectiveWindowSize(int winId) { return effectiveWindowSize(getWindowEntry(winId)); }
     static void resolveWindowIcon(WindowEntry e) { ICON_RESOLVER.resolve(e); }
     public static void applyOrientation(Activity act, String orient, boolean allowReset) { WindowDisplayOverrides.applyOrientation(act, orient, allowReset); }
-    static void applyWindowDisplay(WindowEntry e) { WindowDisplayOverrides.applyWindowDisplay(e); }
+    static void applyWindowDisplay(WindowEntry e) {
+        if (e.activity != null) {
+            WindowDisplayOverrides.applyWindowDisplay(e);
+        } else if (e.externalHost == null) {
+            DesktopHostBridge desktop = activeDesktopHost();
+            if (desktop != null) desktop.onDesktopWindowSettingsChanged(e.winId);
+        }
+    }
+
+    public static int imePanInset(Context ctx, int winId, int bottom) {
+        if (winId <= 0 || bottom <= 0) return 0;
+        WindowEntry e = getWindowEntry(winId);
+        if (e == null) return 0;
+        return ImePolicyLogic.imePanInset(bottom, InputPrefs.getImeMode(ctx), e.display.imeMode);
+    }
+
     public static boolean isWindowPointerLocked(int winId) { WindowEntry e = getWindowEntry(winId); return e != null && e.pointerLocked; }
     public static boolean isWindowAutoImeDisabled(int winId) { WindowEntry e = getWindowEntry(winId); return e != null && e.display.disableAutoIme; }
     public static String windowBackMode(Context ctx, int winId) { return WindowDisplayOverrides.resolveWindowBackMode(ctx, getWindowEntry(winId)); }

@@ -57,7 +57,8 @@ enum orwm_c2h_type {
     ORWM_C2H_OVERLAY_FREE   = 0x010C,
 };
 
-/* H2C output flags */
+/* Legacy v1 IME fields remain on the wire. Hosts that pan content send zero
+ * for ime_bottom and leave IME_VISIBLE clear in both HELLO and OUTPUT. */
 #define ORWM_OUT_FLAG_IME_VISIBLE (1U << 0)
 
 /* H2C window meta flags */

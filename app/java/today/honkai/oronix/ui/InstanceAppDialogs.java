@@ -22,6 +22,8 @@ import today.honkai.oronix.distro.AppCatalog;
 import today.honkai.oronix.distro.DesktopEntryLogic;
 import today.honkai.oronix.distro.Instance;
 import today.honkai.oronix.distro.InstanceStore;
+import today.honkai.oronix.input.ImePolicyLogic;
+import today.honkai.oronix.input.InputPrefs;
 import today.honkai.oronix.widget.SelectionDialog;
 import today.honkai.oronix.widget.UiKit;
 
@@ -146,6 +148,7 @@ final class InstanceAppDialogs {
             updatePreview.run();
         }
 
+        ChoiceField<String> imeModeField = null;
         ChoiceField<String> autoImeField = null;
         ChoiceField<String> backModeField = null;
         if (!app.terminal) {
@@ -155,8 +158,16 @@ final class InstanceAppDialogs {
                 autoKeys, autoLabels, cur.disableAutoIme ? "off" : "on");
             box.addView(autoImeField.root, UiKit.lpMatchWrap(act, 12, 0));
 
+            String global = I18n.t(ImePolicyLogic.IME_MODE_PAN.equals(InputPrefs.getImeMode(act))
+                ? S.common_enabled : S.common_disabled);
+            String[] imeKeys = { "", ImePolicyLogic.IME_MODE_PAN, ImePolicyLogic.IME_MODE_OVERLAY };
+            String[] imeLabels = { I18n.t(S.inst_opt_follow, global),
+                I18n.t(S.inst_ime_opt_pan), I18n.t(S.inst_ime_opt_overlay) };
+            imeModeField = singleChoiceField(act, p, I18n.t(S.main_set_ime_mode), imeKeys, imeLabels, cur.imeMode);
+            box.addView(imeModeField.root, UiKit.lpMatchWrap(act, 12, 0));
+
             String[] backLabels = {
-                I18n.t(S.inst_back_opt_follow, DisplayPrefs.backModeLabel(DisplayPrefs.getBackMode(act))),
+                I18n.t(S.inst_opt_follow, DisplayPrefs.backModeLabel(DisplayPrefs.getBackMode(act))),
                 I18n.t(S.inst_back_opt_esc),
                 I18n.t(S.distro_back_nav_back),
                 I18n.t(S.inst_back_opt_bg),
@@ -194,6 +205,7 @@ final class InstanceAppDialogs {
         ChoiceField<Integer> finalScale = scaleField;
         WindowSizePickerView finalWinSize = winSizePicker;
         ChoiceField<String> finalRecipe = recipeField;
+        ChoiceField<String> finalImeMode = imeModeField;
         ChoiceField<String> finalAutoIme = autoImeField;
         ChoiceField<String> finalBackMode = backModeField;
 
@@ -227,6 +239,7 @@ final class InstanceAppDialogs {
             if (finalWinSize != null) base.windowSize = resolvedWs;
             if (finalRecipe != null) base.recipe = finalRecipe.get();
             base.orientation = orientField.get();
+            if (finalImeMode != null) base.imeMode = finalImeMode.get();
             if (finalAutoIme != null) base.disableAutoIme = "off".equals(finalAutoIme.get());
             if (finalBackMode != null) base.backMode = finalBackMode.get();
             base.extraArgs = argsField.getTrimmed();

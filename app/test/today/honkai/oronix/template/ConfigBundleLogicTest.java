@@ -62,7 +62,7 @@ public final class ConfigBundleLogicTest {
 
         testInstanceShareRoundTripAndStripping();
         testFullBackupRoundTripAndSecretExclusion();
-        testLegacyImeModeIgnored();
+        testLegacyImeModeMigration();
         testDangerousEnvHardBlocking();
         testSensitiveRiskReportAndTemplateSpecConversion();
         testSyncUrlNormalizationAndSsrfRejection();
@@ -117,6 +117,7 @@ public final class ConfigBundleLogicTest {
         ov.compatSandbox = true;
         ov.scale120 = 240;
         ov.orientation = "landscape";
+        ov.imeMode = "overlay";
         ov.disableAutoIme = true;
         ov.backMode = "ignore";
         ov.windowSize = "1280x720@fit";
@@ -161,7 +162,7 @@ public final class ConfigBundleLogicTest {
             && "MOZ_ENABLE_WAYLAND=1".equals(pov.extraEnv)
             && Boolean.FALSE.equals(pov.compatGlycin) && Boolean.TRUE.equals(pov.compatSandbox)
             && pov.scale120 == 240 && "landscape".equals(pov.orientation)
-            && pov.disableAutoIme
+            && "overlay".equals(pov.imeMode) && pov.disableAutoIme
             && "ignore".equals(pov.backMode) && "1280x720@fit".equals(pov.windowSize)
             && "firefox".equals(pov.recipe), "appOverrides fully round-tripped");
         check(pi.customApps.size() == 1 && "custom:vkcube".equals(pi.customApps.get(0).key)
@@ -198,6 +199,7 @@ public final class ConfigBundleLogicTest {
         gs.setScalar("theme", "dark");
         gs.setScalar("statusBarMode", "hide");
         gs.setScalar("cutoutMaxDp", 48);
+        gs.setScalar("imeMode", "overlay");
         gs.setScalar("backMode", "double_close");
         gs.setScalar("hudEnabled", true);
         gs.setScalar("hudPosition", "top_start");
@@ -286,7 +288,7 @@ public final class ConfigBundleLogicTest {
         ConfigBundleLogic.GlobalSettings pgs = p.globalSettings;
         check("zh-CN".equals(pgs.getString("appLang")) && "dark".equals(pgs.getString("theme"))
             && "hide".equals(pgs.getString("statusBarMode"))
-            && Integer.valueOf(48).equals(pgs.getInt("cutoutMaxDp"))
+            && Integer.valueOf(48).equals(pgs.getInt("cutoutMaxDp")) && "overlay".equals(pgs.getString("imeMode"))
             && "double_close".equals(pgs.getString("backMode")) && Boolean.TRUE.equals(pgs.getBool("hudEnabled"))
             && "top_start".equals(pgs.getString("hudPosition")) && "presentation".equals(pgs.getString("extDisplayMode"))
             && Boolean.TRUE.equals(pgs.getBool("extAutoProject")) && "1080p_fit".equals(pgs.getString("extResolution"))
@@ -360,26 +362,27 @@ public final class ConfigBundleLogicTest {
             "a bundled cache is imported as written and only with the network-and-sources opt-in");
     }
 
-    private static void testLegacyImeModeIgnored() throws Exception {
+    private static void testLegacyImeModeMigration() throws Exception {
         String legacy = "{\"schemaVersion\":2,\"format\":\"oronix-config\",\"kind\":\"backup\","
             + "\"globalSettings\":{\"displayAndInput\":{\"imeMode\":\"resize\",\"localHwKbdImeWindow\":\"manual\"}},"
             + "\"instances\":[{\"appOverrides\":{"
-            + "\"legacy.desktop\":{\"imeMode\":\"pan\"},"
+            + "\"legacy.desktop\":{\"imeMode\":\"resize\"},"
             + "\"editor.desktop\":{\"imeMode\":\"overlay\",\"disableAutoIme\":true,\"backMode\":\"ignore\"}}}]}";
         ConfigBundleLogic.ConfigBundle parsed = ConfigBundleLogic.parseJson(legacy, false);
-        check(!ConfigBundleLogic.SCALAR_BY_KEY.containsKey("imeMode")
+        check("pan".equals(parsed.globalSettings.getString("imeMode"))
             && "manual".equals(parsed.globalSettings.getString("localHwKbdImeWindow")),
-            "ignore legacy global layout and preserve hardware keyboard IME settings");
+            "migrate legacy global layout and preserve hardware keyboard IME settings");
         ConfigBundleLogic.InstanceBundle instance = parsed.instances.get(0);
-        check(instance.appOverrides.size() == 1 && !instance.appOverrides.containsKey("legacy.desktop"),
-            "discard overrides containing only the retired layout");
+        check(instance.appOverrides.size() == 2 && "pan".equals(instance.appOverrides.get("legacy.desktop").imeMode),
+            "migrate explicit per-app Resize to Pan");
         TemplateLogic.TemplateSpec spec = ConfigBundleLogic.toTemplateSpec(instance,
             ConfigBundleLogic.ImportOptions.defaultFor(parsed), null);
         TemplateLogic.TemplateAppOverride editor = spec.appOverrides.get("editor.desktop");
-        check(editor != null && editor.disableAutoIme && "ignore".equals(editor.backMode),
+        check(editor != null && "overlay".equals(editor.imeMode) && editor.disableAutoIme && "ignore".equals(editor.backMode),
             "preserve auto IME and back button settings when applying a legacy backup");
         String exported = ConfigBundleLogic.serialize(parsed);
-        check(!exported.contains("\"imeMode\"") && exported.contains("\"disableAutoIme\": true"),
+        check(!exported.contains("\"resize\"") && exported.contains("\"imeMode\": \"pan\"")
+            && exported.contains("\"imeMode\": \"overlay\"") && exported.contains("\"disableAutoIme\": true"),
             "omit retired layouts when exporting an imported backup");
     }
 
@@ -824,12 +827,13 @@ public final class ConfigBundleLogicTest {
         b.exportedAtMs = 1766654600000L;
         b.appVersion = "0.5.11";
 
-        /* All 39 displayAndInput scalar fields */
+        /* All 40 displayAndInput scalar fields */
         ConfigBundleLogic.GlobalSettings gs = b.globalSettings;
         gs.setScalar("appLang", "zh-CN");
         gs.setScalar("theme", "dark");
         gs.setScalar("statusBarMode", "hide");
         gs.setScalar("cutoutMaxDp", 48);
+        gs.setScalar("imeMode", "overlay");
         gs.setScalar("backMode", "double_close");
         gs.setScalar("hudEnabled", true);
         gs.setScalar("hudPosition", "top_start");
@@ -900,6 +904,7 @@ public final class ConfigBundleLogicTest {
             + "      \"theme\": \"dark\",\n"
             + "      \"statusBarMode\": \"hide\",\n"
             + "      \"cutoutMaxDp\": 48,\n"
+            + "      \"imeMode\": \"overlay\",\n"
             + "      \"backMode\": \"double_close\",\n"
             + "      \"hudEnabled\": true,\n"
             + "      \"hudPosition\": \"top_start\",\n"
@@ -962,12 +967,12 @@ public final class ConfigBundleLogicTest {
             + "}\n";
 
         String actualJson = ConfigBundleLogic.serialize(b);
-        checkExact(expectedJson, actualJson, "full 56-scalar backup matches byte-exact schema v2 golden JSON");
+        checkExact(expectedJson, actualJson, "full 57-scalar backup matches byte-exact schema v2 golden JSON");
 
         /* Parse and re-serialize must remain byte-for-byte identical */
         ConfigBundleLogic.ConfigBundle parsed = ConfigBundleLogic.parseJson(actualJson, false);
         checkExact(expectedJson, ConfigBundleLogic.serialize(parsed),
-            "full 56-scalar round-trip re-serialization matches byte-exact golden JSON");
+            "full 57-scalar round-trip re-serialization matches byte-exact golden JSON");
 
         /* Verify category predicates, default ImportOptions, and exact inspectRisks lines */
         check(parsed.globalSettings.safeCategoryCount() == 3
@@ -976,7 +981,7 @@ public final class ConfigBundleLogicTest {
             && parsed.globalSettings.hasGpuAndSystem()
             && parsed.globalSettings.hasNetworkSensitive()
             && parsed.globalSettings.hasGpuSensitive(),
-            "full 56-scalar bundle satisfies all safe & sensitive category predicates");
+            "full 57-scalar bundle satisfies all safe & sensitive category predicates");
 
         ConfigBundleLogic.ImportOptions defOpts = ConfigBundleLogic.ImportOptions.defaultFor(parsed);
         check(defOpts.applyDisplayAndInput && defOpts.applyNetworkAndMirrors && defOpts.applyGpuAndSystem
@@ -987,7 +992,7 @@ public final class ConfigBundleLogicTest {
         ConfigBundleLogic.ImportRiskReport risks = ConfigBundleLogic.inspectRisks(parsed);
         check(risks.networkAndSources.size() == 1
             && "[Global] proxy: http://10.0.0.2:7890".equals(risks.networkAndSources.get(0)),
-            "inspectRisks networkAndSources exact string for 56-scalar backup");
+            "inspectRisks networkAndSources exact string for 57-scalar backup");
         check(risks.hostBindsAndIcd.size() == 3
             && "[Global] bind: /storage/emulated/0:/mnt/sdcard".equals(risks.hostBindsAndIcd.get(0))
             && "[Global] bind: /system/fonts:/usr/share/fonts/android".equals(risks.hostBindsAndIcd.get(1))
@@ -1248,18 +1253,18 @@ public final class ConfigBundleLogicTest {
 
     private static void testScalarTableInvariantsAndPrefsStoreCrossCheck() throws Exception {
         ConfigBundleLogic.ScalarField[] fields = ConfigBundleLogic.SCALAR_FIELDS;
-        /* 1. Exact count (56), contiguous section ranges (39 / 8 / 9), and index alignment */
+        /* 1. Exact count (57), contiguous section ranges (40 / 8 / 9), and index alignment */
         check(ConfigBundleLogic.SECTION_COUNT == 3, "SECTION_COUNT == 3");
-        check(fields.length == 56, "SCALAR_FIELDS.length == 56 (got " + fields.length + ")");
+        check(fields.length == 57, "SCALAR_FIELDS.length == 57 (got " + fields.length + ")");
         check(ConfigBundleLogic.SECTION_START[ConfigBundleLogic.SEC_DISPLAY] == 0
-            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_DISPLAY] == 39,
-            "SEC_DISPLAY range is [0, 39) (39 scalars)");
-        check(ConfigBundleLogic.SECTION_START[ConfigBundleLogic.SEC_NETWORK] == 39
-            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_NETWORK] == 47,
-            "SEC_NETWORK range is [39, 47) (8 scalars)");
-        check(ConfigBundleLogic.SECTION_START[ConfigBundleLogic.SEC_GPU] == 47
-            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_GPU] == 56,
-            "SEC_GPU range is [47, 56) (9 scalars)");
+            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_DISPLAY] == 40,
+            "SEC_DISPLAY range is [0, 40) (40 scalars)");
+        check(ConfigBundleLogic.SECTION_START[ConfigBundleLogic.SEC_NETWORK] == 40
+            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_NETWORK] == 48,
+            "SEC_NETWORK range is [40, 48) (8 scalars)");
+        check(ConfigBundleLogic.SECTION_START[ConfigBundleLogic.SEC_GPU] == 48
+            && ConfigBundleLogic.SECTION_END[ConfigBundleLogic.SEC_GPU] == 57,
+            "SEC_GPU range is [48, 57) (9 scalars)");
 
         /* 2. Unique non-empty jsonKeys & prefKeys, contiguous sections, defaultVal type alignment */
         Set<String> seenJsonKeys = new HashSet<>();
@@ -1300,7 +1305,7 @@ public final class ConfigBundleLogicTest {
                     "sensitive scalar " + f.jsonKey + " uses IMP_PLAIN (gated only by sensitive batch)");
             }
         }
-        check(ConfigBundleLogic.SCALAR_BY_KEY.size() == 56, "SCALAR_BY_KEY.size() == 56");
+        check(ConfigBundleLogic.SCALAR_BY_KEY.size() == 57, "SCALAR_BY_KEY.size() == 57");
 
         /* 3. Exact sensitive scalar whitelist lock (no silent gain or loss of FLAG_SENSITIVE) */
         Set<String> expectedSensitiveKeys = new HashSet<>(Arrays.asList(
@@ -1370,8 +1375,6 @@ public final class ConfigBundleLogicTest {
             check(declaredPrefsKeys.contains(f.prefKey),
                 "PrefsStore.java declares KEY_* = \"" + f.prefKey + "\" for scalar " + f.jsonKey);
         }
-        check(!declaredPrefsKeys.contains("wayland_ime_mode") && !seenPrefKeys.contains("wayland_ime_mode"),
-            "retired keyboard layout preference is absent from storage and transfer");
         String[] removedCastPrefKeys = {
             "aquicast_codec",
             "aquicast_res_cap",

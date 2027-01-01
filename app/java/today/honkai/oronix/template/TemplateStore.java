@@ -18,6 +18,7 @@ import today.honkai.oronix.distro.DesktopEntryLogic;
 import today.honkai.oronix.distro.Instance;
 import today.honkai.oronix.distro.NixStoreRepo;
 import today.honkai.oronix.distro.SharedNixStore;
+import today.honkai.oronix.input.ImePolicyLogic;
 
 /**
  * Templates from the packages channel's {@code templates.json}, and each flake source's
@@ -93,6 +94,7 @@ public final class TemplateStore {
         dst.compatSandbox = src.compatSandbox;
         dst.scale120 = ViewportLayoutLogic.clampScale120(src.scale120);
         dst.orientation = ViewportLayoutLogic.normalizeOrientation(src.orientation);
+        dst.imeMode = ImePolicyLogic.normalizeImeModeOverride(src.imeMode);
         dst.disableAutoIme = src.disableAutoIme;
         dst.backMode = ViewportLayoutLogic.normalizeBackModeOverride(src.backMode);
         dst.windowSize = ViewportLayoutLogic.normalizeWindowSize(src.windowSize);

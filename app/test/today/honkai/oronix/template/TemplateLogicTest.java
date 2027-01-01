@@ -202,11 +202,13 @@ public final class TemplateLogicTest {
             "box64-wine: instance settings and launcher display settings");
 
         TemplateLogic.TemplateSpec chCreative = byIdEn.get("creative-suite");
-        check(chCreative.customApps.isEmpty() && chCreative.appOverrides.size() == 2
+        check(chCreative.customApps.isEmpty() && chCreative.appOverrides.size() == 3
+            && "pan".equals(chCreative.appOverrides.get("legacy.desktop").imeMode)
+            && "overlay".equals(chCreative.appOverrides.get("blender.desktop").imeMode)
             && ViewportLayoutLogic.ORIENT_LANDSCAPE.equals(chCreative.appOverrides.get("blender.desktop").orientation)
             && chCreative.appOverrides.get("blender.desktop").disableAutoIme
             && chCreative.appOverrides.get("org.kde.krita.desktop").disableAutoIme,
-            "creative-suite: ignore legacy imeMode and keep other app overrides");
+            "creative-suite: migrate Resize and keep Overlay independent of auto-opening");
 
         TemplateLogic.TemplateSpec chKde = byIdEn.get("kde-desktop");
         check(chKde.zink == null && chKde.customApps.isEmpty() && chKde.appOverrides.isEmpty()

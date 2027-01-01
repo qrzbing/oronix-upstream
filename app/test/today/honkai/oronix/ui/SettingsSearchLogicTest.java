@@ -109,6 +109,7 @@ public final class SettingsSearchLogicTest {
             SettingsSearchLogic.TARGET_EXT_DISPLAY,
             SettingsSearchLogic.TARGET_INPUT_CONTROLS,
             SettingsSearchLogic.TARGET_KEYBINDINGS,
+            SettingsSearchLogic.TARGET_IME_MODE,
             SettingsSearchLogic.TARGET_BACK_MODE,
             SettingsSearchLogic.TARGET_GAMEPAD,
             SettingsSearchLogic.TARGET_GPU_DRIVERS,
@@ -136,7 +137,7 @@ public final class SettingsSearchLogicTest {
             SettingsSearchLogic.TARGET_RESTART_WL,
             SettingsSearchLogic.TARGET_ABOUT
         ));
-        check(activeTargets.size() == 33, "33 distinct active target constants");
+        check(activeTargets.size() == 34, "34 distinct active target constants");
 
         Set<String> presentTargets = new HashSet<>();
         for (SettingsSearchLogic.Entry e : zhCat33) {
@@ -155,6 +156,15 @@ public final class SettingsSearchLogicTest {
             { "shortcuts", SettingsSearchLogic.TARGET_KEYBINDINGS },
             { "热键", SettingsSearchLogic.TARGET_KEYBINDINGS },
             { "keybridge", SettingsSearchLogic.TARGET_KEYBINDINGS },
+            { "软键盘", SettingsSearchLogic.TARGET_IME_MODE },
+            { "软键盘自动避让", SettingsSearchLogic.TARGET_IME_MODE },
+            { "软键盘布局", SettingsSearchLogic.TARGET_IME_MODE },
+            { "光标避让", SettingsSearchLogic.TARGET_IME_MODE },
+            { "悬浮覆盖", SettingsSearchLogic.TARGET_IME_MODE },
+            { "压缩窗口", SettingsSearchLogic.TARGET_IME_MODE },
+            { "pan to text cursor", SettingsSearchLogic.TARGET_IME_MODE },
+            { "pan to cursor", SettingsSearchLogic.TARGET_IME_MODE },
+            { "soft keyboard", SettingsSearchLogic.TARGET_IME_MODE },
             { "zink", SettingsSearchLogic.TARGET_COMPAT },
             { "vgbm", SettingsSearchLogic.TARGET_COMPAT },
             { "glycin", SettingsSearchLogic.TARGET_COMPAT },
@@ -275,10 +285,6 @@ public final class SettingsSearchLogicTest {
             }
             for (String[] pair : expectedQueries) {
                 assertTopTarget(tag, cat, pair[0], pair[1]);
-            }
-            for (String query : new String[]{ "光标避让", "压缩窗口", "悬浮覆盖", "pan to cursor" }) {
-                check(SettingsSearchLogic.search(query, cat).isEmpty(),
-                    "[" + tag + "] removed keyboard layout query: " + query);
             }
             /* Multi-token bilingual queries */
             assertTopTarget(tag, cat, "外接 键盘", SettingsSearchLogic.TARGET_EXT_DISPLAY);

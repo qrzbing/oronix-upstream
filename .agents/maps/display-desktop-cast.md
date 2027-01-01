@@ -18,8 +18,8 @@
 ## Android routing and lifecycle
 
 - Rootless and single-window external presentation render directly through `ASurfaceControl`. Reserve the EGL sink for desktop composition. On API 35 use `View.setRequestedFrameRate` and `WindowManager.LayoutParams.setFrameRatePowerSavingsBalanced(false)` for adaptive refresh.
-- IME occlusion changes presentation only. Keep rootless and reference desktop logical sizes and scale stable. Pan the rootless SurfaceView and drop overlay together. Prefer the reported caret, then a direct tap for this opening only. Discard it on editor replacement, handoff or panel close. Replay the current editor on attach.
-- The reference WM keeps columns and hit rectangles fixed during keyboard changes. The desktop host sends the effective IME target and occlusion to the compositor under the sink token. Freeze drop coordinates before staging files.
+- IME occlusion changes presentation only. Keep rootless and reference desktop logical sizes and scale stable. Pan the rootless SurfaceView and drop overlay together using only the current editor’s valid caret. Restore zero offset for Overlay or a missing caret. Replay the editor on attach.
+- The reference WM keeps columns and hit rectangles fixed during keyboard changes. Send the IME target and effective inset only to the compositor under the sink token. Keep v1 HELLO and OUTPUT IME fields zero. Freeze drop coordinates before staging files.
 - Preserve caller display ID with `ActivityOptions.setLaunchDisplayId` when opening desktop, rootless or terminal activities from secondary displays including `scrcpy --new-display`.
 - Exclude scrcpy virtual displays from auto-projection and phone touchpad activation. Preserve USB-C DP Alt Mode, HDMI and wireless Miracast detection. Yield by default to DeX and Android Desktop.
 - Apply window events once on MAIN in service order. Recheck the run on delivery and the original entry for async work. WM events and stops also require the original owner token. Only the registered host can unregister itself.

@@ -660,8 +660,7 @@ public final class WaylandServer {
     }
 
     /** A live desktop sink owns both the occlusion and the scene coordinate space. */
-    public static native void desktopImeViewport(long ownerToken, int targetWinId, int bottom, int margin,
-                                                  int tapSession, long tapTimeMs);
+    public static native void desktopImeViewport(long ownerToken, int targetWinId, int bottom, int margin);
     public static native boolean desktopDropPoint(long ownerToken, int winId, float x, float y, float[] out);
 
     public static void desktopUpdateCursor(long ownerToken, int targetWinId,
@@ -675,11 +674,10 @@ public final class WaylandServer {
 
     public static boolean wmIpcStart(long ownerToken, String sockPath,
                                      int canvasW, int canvasH, int densityDpi, int refreshMhz,
-                                     int safeL, int safeT, int safeR, int safeB,
-                                     int imeBottom, int flags) {
+                                     int safeL, int safeT, int safeR, int safeB) {
         return isRunning() && ownerToken > 0L && sockPath != null && !sockPath.isEmpty()
             && nativeWmIpcStart(ownerToken, sockPath, canvasW, canvasH, densityDpi, refreshMhz,
-                                safeL, safeT, safeR, safeB, imeBottom, flags);
+                                safeL, safeT, safeR, safeB);
     }
 
     public static void wmIpcStop(long ownerToken) {
@@ -695,11 +693,10 @@ public final class WaylandServer {
     }
 
     public static void wmIpcSendOutput(int canvasW, int canvasH, int densityDpi, int refreshMhz,
-                                       int safeL, int safeT, int safeR, int safeB,
-                                       int imeBottom, int flags) {
+                                       int safeL, int safeT, int safeR, int safeB) {
         if (visibleOnMain()) {
             nativeWmIpcSendOutput(canvasW, canvasH, densityDpi, refreshMhz,
-                                  safeL, safeT, safeR, safeB, imeBottom, flags);
+                                  safeL, safeT, safeR, safeB);
         }
     }
 
@@ -1169,13 +1166,13 @@ public final class WaylandServer {
         long ownerToken, int targetWinId, float canvasXPx, float canvasYPx, int cursorShape, boolean visible);
     private static native boolean nativeWmIpcStart(
         long ownerToken, String sockPath, int canvasW, int canvasH, int densityDpi, int refreshMhz,
-        int safeL, int safeT, int safeR, int safeB, int imeBottom, int flags);
+        int safeL, int safeT, int safeR, int safeB);
     private static native void nativeWmIpcStop(long ownerToken);
     private static native boolean nativeWmIpcIsConnected();
     private static native boolean nativeWmIpcWantsVsync();
     private static native void nativeWmIpcSendOutput(
         int canvasW, int canvasH, int densityDpi, int refreshMhz,
-        int safeL, int safeT, int safeR, int safeB, int imeBottom, int flags);
+        int safeL, int safeT, int safeR, int safeB);
     private static native void nativeWmIpcSendWinMeta(
         boolean isUpdate, int winId, int parentId, int clientW, int clientH, int flags,
         String title, String appId);

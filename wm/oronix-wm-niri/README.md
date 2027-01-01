@@ -3,7 +3,9 @@
 Minimal reference external desktop window manager for Oronix (`oronix-wm-v1`).
 Implements a Niri-inspired horizontal scrolling column workbench in a single pure C99 file (`libc` + `libm` only, zero external dependencies, zero `recvmsg`/`sendmsg` on the hot path).
 
-The Android host pans content inside the target column when the on-screen keyboard covers the caret. Keyboard visibility and height changes leave window sizes, focus and hit regions unchanged. Each window's clip follows its column as the strip scrolls.
+By default the Android host pans content inside the target column to reveal the reported text cursor. With panning disabled or no cursor, the keyboard overlays the content. The WM keeps window sizes, focus and hit regions stable. Each window's clip follows its column as the strip scrolls.
+
+The host sends zero for the legacy v1 `ime_bottom` and `ORWM_OUT_FLAG_IME_VISIBLE` fields in both `HELLO` and `OUTPUT`. Keyboard changes alone do not trigger `OUTPUT`. Niri also ignores these fields from older hosts.
 
 ## Build & Test
 

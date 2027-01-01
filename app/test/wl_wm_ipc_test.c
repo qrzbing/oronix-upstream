@@ -293,18 +293,14 @@ static void test_suite1_handshake_and_reconnect(void) {
     pthread_mutex_unlock(&g_cb_mu);
 
     /* Host sends updated output -> client 1 receives ORWM_H2C_OUTPUT */
-    struct orwm_h2c_output out = {
-        .canvas_w = 1920, .canvas_h = 1200, .density_dpi = 320, .refresh_mhz = 90000,
-        .safe_l = 0, .safe_t = 24, .safe_r = 0, .safe_b = 40,
-        .ime_bottom = 420, .flags = ORWM_OUT_FLAG_IME_VISIBLE,
-    };
-    wl_wm_ipc_send_output(&out);
+    Java_today_honkai_oronix_WaylandServer_nativeWmIpcSendOutput(
+        &g_wl_jni_env, g_cls, 1920, 1200, 320, 90000, 0, 24, 0, 40);
     struct orwm_hdr hdr;
     struct orwm_h2c_output got_out;
     assert(read_frame_timeout(c1, &hdr, &got_out, sizeof(got_out), 500));
     assert(hdr.type == ORWM_H2C_OUTPUT && hdr.len == sizeof(got_out));
-    assert(got_out.canvas_w == 1920 && got_out.ime_bottom == 420 &&
-           (got_out.flags & ORWM_OUT_FLAG_IME_VISIBLE) != 0);
+    assert(got_out.canvas_w == 1920 && got_out.safe_b == 40 && !got_out.ime_bottom &&
+           !(got_out.flags & ORWM_OUT_FLAG_IME_VISIBLE));
 
     /* Client 2 connects -> client 1 disconnected cleanly; client 2 gets UPDATED hello! */
     int c2 = connect_wm_client(g_test_sock);
@@ -315,7 +311,7 @@ static void test_suite1_handshake_and_reconnect(void) {
     struct orwm_h2c_hello got2;
     assert(do_handshake(c2, "oronix-wm-v2", &got2));
     assert(got2.canvas_w == 1920 && got2.canvas_h == 1200 && got2.refresh_mhz == 90000);
-    assert(got2.ime_bottom == 420 && (got2.flags & ORWM_OUT_FLAG_IME_VISIBLE) != 0);
+    assert(got2.safe_b == 40 && !got2.ime_bottom && !(got2.flags & ORWM_OUT_FLAG_IME_VISIBLE));
     assert(wait_cb_cond(&g_cb_conn_count, 2, 500));
     pthread_mutex_lock(&g_cb_mu);
     assert(strcmp(g_cb_last_name, "oronix-wm-v2") == 0);
@@ -940,13 +936,15 @@ static void check_wm_event(JNIEnv *env, jclass cls, jmethodID mid, va_list ap) {
 
 static jboolean start_ipc(jlong owner) {
     return Java_today_honkai_oronix_WaylandServer_nativeWmIpcStart(
-        &g_wl_jni_env, g_cls, owner, (jstring)g_test_sock, 1920, 1080, 160, 60000, 0, 0, 0, 0, 0, 0);
+        &g_wl_jni_env, g_cls, owner, (jstring)g_test_sock, 1920, 1080, 160, 60000, 0, 0, 0, 0);
 }
 
 static int start_desktop(jlong owner) {
     assert(start_ipc(owner));
     int fd = connect_wm_client(g_test_sock);
-    assert(do_handshake(fd, "desktop", NULL));
+    struct orwm_h2c_hello hello;
+    assert(do_handshake(fd, "desktop", &hello));
+    assert(!hello.ime_bottom && !(hello.flags & ORWM_OUT_FLAG_IME_VISIBLE));
     return fd;
 }
 

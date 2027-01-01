@@ -46,6 +46,7 @@ public final class PrefsStore {
     /* --- Display / Viewport / HUD / External Display --- */
     public static final String KEY_STATUS_BAR_MODE = "wayland_status_bar";
     public static final String KEY_CUTOUT_MAX_DP = "wayland_cutout_max_dp";
+    public static final String KEY_IME_MODE = "wayland_ime_mode";
     public static final String KEY_BACK_MODE = "wayland_back_mode";
     static final String KEY_HUD_ENABLED = "wayland_hud_enabled";
     public static final String KEY_HUD_POSITION = "wayland_hud_position";

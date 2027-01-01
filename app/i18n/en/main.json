@@ -134,6 +134,8 @@
   "main.set_host_turnip": "Host GPU Driver",
   "main.set_hud": "Performance HUD",
   "main.set_hud_sub": "Overlay GPU path and FPS in windows",
+  "main.set_ime_mode": "Pan to text cursor",
+  "main.set_ime_mode_sub": "Move the view to keep the cursor above the keyboard",
   "main.set_input_controls": "Touch & Trackpad",
   "main.set_input_controls_sub": "Touch/trackpad, modifier rail & 3-finger click",
   "main.set_keybindings": "Keyboard",

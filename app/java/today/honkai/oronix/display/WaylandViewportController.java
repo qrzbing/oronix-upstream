@@ -10,7 +10,6 @@ import android.util.DisplayMetrics;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.DisplayCutout;
-import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -24,20 +23,19 @@ import java.util.ArrayList;
 import java.util.List;
 import today.honkai.oronix.WaylandServer;
 import today.honkai.oronix.input.ImeEditor;
-import today.honkai.oronix.input.WaylandInputController;
 
 /**
  * Manages WaylandActivity viewport sizing, surface attachment, window chrome,
  * display refresh rate, and WindowInsets distribution.
  */
-final class WaylandViewportController implements WaylandInputController.GuestTouchListener {
+final class WaylandViewportController {
     private final WaylandActivity act;
     private ViewportLayoutLogic.ViewportLayout attachedLayout;
     private boolean pendingViewportReattach = false;
     private int lastAvailW = 0, lastAvailH = 0;
     private int gestureInsetLeft = 0;
     private int gestureInsetRight = 0;
-    private final ImePan pan;
+    private int imeInsetBottom;
     private int rawCutoutLeft = 0;
     private int rawCutoutTop = 0;
     private int rawCutoutRight = 0;
@@ -114,9 +112,8 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
         }
     };
 
-    WaylandViewportController(WaylandActivity act, int slopSq, long longPressMs) {
+    WaylandViewportController(WaylandActivity act) {
         this.act = act;
-        pan = new ImePan(slopSq, longPressMs);
     }
 
     private void onViewportReattachFrame(long frameTimeNanos) {
@@ -128,28 +125,10 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
 
     int getGestureInsetLeft() { return gestureInsetLeft; }
     int getGestureInsetRight() { return gestureInsetRight; }
-    int getImeInsetBottom() { return pan.imeBottom(); }
+    int getImeInsetBottom() { return imeInsetBottom; }
     int getRawCutoutLeft() { return rawCutoutLeft; }
     int getRawCutoutTop() { return rawCutoutTop; }
     int getRawCutoutRight() { return rawCutoutRight; }
-
-    @Override public void onGuestTouch(MotionEvent event) {
-        if (act.input.trackImeTouch(pan, event)) updateImePan();
-    }
-
-    @Override public void cancelPendingTouch() {
-        pan.cancelPendingTouch();
-    }
-
-    void clearTouch() {
-        pan.clearTouch();
-        updateImePan();
-    }
-
-    void onEditorChanged(ImeEditor editor) {
-        pan.onEditorChanged(editor);
-        applyImePan(editor);
-    }
 
     // Native cursor coordinates are local to the unshifted SurfaceView. Translating the
     // view moves the whole surface tree and Android maps touches and drops back to it.
@@ -159,11 +138,12 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
         return true;
     }
 
-    private boolean applyImePan(ImeEditor editor) {
+    boolean applyImePan(ImeEditor editor) {
         if (act.sv == null || act.root == null) return false;
-        int lift = pan.lift(act.winId, editor, act.root.getHeight(),
+        int bottom = WaylandWindowRegistry.imePanInset(act, act.winId, imeInsetBottom);
+        int lift = ViewportLayoutLogic.imePan(act.winId, editor, act.root.getHeight(), bottom,
             Math.max(act.root.getPaddingTop(), rawCutoutTop), act.sv.getTop(),
-            act.sv.getWidth(), act.sv.getHeight(), act.dp(ImePan.MARGIN_DP));
+            act.sv.getWidth(), act.sv.getHeight(), act.dp(ViewportLayoutLogic.IME_PAN_MARGIN_DP));
         if (act.sv.getTranslationY() == -lift) return false;
         act.sv.setTranslationY(-lift);
         if (act.dropOverlay != null) act.dropOverlay.setTranslationY(-lift);
@@ -219,7 +199,7 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
                 gestureInsetLeft = gest.left;
                 gestureInsetRight = gest.right;
                 boolean imeVis = insets.isVisible(WindowInsets.Type.ime());
-                pan.onInsets(imeVis, imeIns.bottom);
+                imeInsetBottom = imeVis ? imeIns.bottom : 0;
                 act.ime.onImeInsetsChanged(imeVis);
                 boolean paddingChanged = left != v.getPaddingLeft() || top != v.getPaddingTop()
                     || right != v.getPaddingRight() || bottom != v.getPaddingBottom();
@@ -229,9 +209,9 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
                 } else {
                     updateImePan();
                 }
-                act.ime.updateKbdButtonImeMargin(pan.imeBottom());
+                act.ime.updateKbdButtonImeMargin(imeInsetBottom);
                 if (paddingChanged || cutoutChanged) act.hud.updateInsets();
-                act.input.onViewportInsetsChanged(pan.imeBottom());
+                act.input.onViewportInsetsChanged(imeInsetBottom);
                 return WindowInsets.CONSUMED;
             });
         } else {
@@ -260,7 +240,6 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
 
     void onSurfaceLayoutChanged(int l, int t, int r, int b, int ol, int ot, int or2, int ob) {
         boolean sizeChanged = (r - l) != (or2 - ol) || (b - t) != (ob - ot);
-        if (sizeChanged) pan.clearTouch();
         if (!updateImePan() && (sizeChanged || l != ol || t != ot)) act.ime.onTargetMoved();
         if (pendingViewportReattach && (r - l) > 0 && (b - t) > 0 && !sizeChanged) {
             pendingViewportReattach = false;
@@ -270,11 +249,11 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
         }
     }
 
-    void applyDisplaySettings(boolean reattachIfUnchanged) {
+    void applyDisplaySettings() {
         if (act.isFinishing() || act.isDestroyed()) return;
         applyWindowChrome(act.getResources().getConfiguration(), true);
         if (act.root != null) act.root.requestApplyInsets();
-        syncViewportLayout(reattachIfUnchanged);
+        syncViewportLayout(false);
         act.input.syncInputSettings();
     }
 
@@ -309,7 +288,6 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
     }
 
     void onPause() {
-        clearTouch();
         unregisterDisplayListener();
     }
 
@@ -319,7 +297,6 @@ final class WaylandViewportController implements WaylandInputController.GuestTou
     }
 
     void onDestroy() {
-        pan.clearTouch();
         unregisterDisplayListener();
         cancelPendingReattach();
     }

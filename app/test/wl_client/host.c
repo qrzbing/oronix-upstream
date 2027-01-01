@@ -254,13 +254,9 @@ void host_desktop_place(int x, int y, int width, int height) {
 }
 
 void host_desktop_panel(int inset) {
-    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token, host.id, inset, 12, 0, -1);
+    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token, host.id, inset, 12);
     // A late callback for a retired surface cannot move the new one.
-    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token + 1, host.id, 120, 12, 0, -1);
-}
-
-void host_desktop_fallback(int session, int64_t tap_ms) {
-    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token, host.id, 180, 12, session, tap_ms);
+    Java_today_honkai_oronix_WaylandServer_desktopImeViewport(ENV, host.token + 1, host.id, 120, 12);
 }
 
 void host_desktop_expect_pan(float lift, int height) {
@@ -268,6 +264,10 @@ void host_desktop_expect_pan(float lift, int height) {
     int before = __atomic_load_n(&g_wl_gpu.desk_comp_frame_count, __ATOMIC_ACQUIRE);
     JNI(DesktopVsync)(ENV, host.token, 222222222);
     assert(wl_test_wait_desk_frames(before + 1, 1000));
+    host_desktop_check_pan(lift, height);
+}
+
+void host_desktop_check_pan(float lift, int height) {
     const struct wlgpu_comp_layer *a = g_wl_gpu.desk_last_layers;
     assert(a->dst_y == 100 - lift && a->dst_h == height);
     assert((a->flags & WLGPU_LAYER_FLAG_CLIP_RECT) && a->clip_y == 100 && a->clip_h == height);

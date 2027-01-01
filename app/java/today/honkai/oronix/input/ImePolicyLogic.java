@@ -6,6 +6,9 @@ import today.honkai.oronix.display.ExternalDisplayLogic;
  * Pure-JVM IME policy, ASCII-to-evdev mapping and soft keyboard shortcut handling.
  */
 public final class ImePolicyLogic {
+    public static final String IME_MODE_PAN = "pan";
+    public static final String IME_MODE_OVERLAY = "overlay";
+
     public static final String HW_KBD_IME_WIN_OFF = "off";
     public static final String HW_KBD_IME_WIN_MANUAL = "manual";
     public static final String HW_KBD_IME_WIN_AUTO = "auto";
@@ -113,6 +116,25 @@ public final class ImePolicyLogic {
             if (s.charAt(i) > 0x7f) return true;
         }
         return false;
+    }
+
+    public static String normalizeImeMode(String v) {
+        String mode = normalizeImeModeOverride(v);
+        return mode.isEmpty() ? IME_MODE_PAN : mode;
+    }
+
+    public static String normalizeImeModeOverride(String v) {
+        // Legacy Resize was explicit, so migrate it to Pan even under global Overlay.
+        if (IME_MODE_PAN.equals(v) || "resize".equals(v)) return IME_MODE_PAN;
+        if (IME_MODE_OVERLAY.equals(v)) return IME_MODE_OVERLAY;
+        return "";
+    }
+
+    /** Only the content transform consumes this inset. Keep the raw insets for Android controls. */
+    public static int imePanInset(int bottom, String globalMode, String appOverride) {
+        String mode = normalizeImeModeOverride(appOverride);
+        if (mode.isEmpty()) mode = normalizeImeMode(globalMode);
+        return IME_MODE_PAN.equals(mode) ? Math.max(0, bottom) : 0;
     }
 
     public static String normalizeHwKbdImeWindowMode(String raw) {

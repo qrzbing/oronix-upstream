@@ -25,7 +25,7 @@ Oronix's shared Wayland compositor maps every Linux top-level window 1:1 to an A
 
 - **Android split-screen & freeform windows**, **Multi-Resume foreground stacking** (without spurious background-launch notifications), **secondary-display targeting**, **desktop/XR wide layouts** (with pointer/ray hover), and standard Android Recents.
 - **Per-window viewport and virtual resolution** support centered `1:1`, aspect-fit and client-chosen sizes. Save a default per app or switch in **Running Tasks**. In `client` and `client@fit` modes, resizable windows can still request maximization or fullscreen on the available canvas.
-- **Per-app display & launch overrides**: long-press any app card inside an instance to customize DPI scaling, window size & virtual resolution, orientation, IME layout & auto-popup, Back action, launch recipe, arguments, and environment variables.
+- **Per-app display & launch overrides**: long-press any app card inside an instance to customize DPI scaling, window size & virtual resolution, orientation, cursor panning & automatic keyboard opening, Back action, launch recipe, arguments, and environment variables.
 
 ### On-Demand Rootless X11
 
@@ -55,7 +55,7 @@ For the full list of implemented Wayland protocols, see [Architecture](./archite
 
 ### IME, Keyboard Shortcuts, Modifier Rail, HUD & Back Navigation
 
-- **Wayland CJK / Unicode IME**. Rootless windows and the updated Niri desktop pan to reveal the text cursor without resizing Linux windows. Long-press an app card to control automatic keyboard opening. See [Keyboard and IME](keyboard-and-ime.md).
+- **Wayland CJK / Unicode IME**. Rootless windows and the Niri desktop pan by default to reveal the text cursor without resizing Linux windows. Long-press an app card to control panning and automatic keyboard opening independently. See [Keyboard and IME](keyboard-and-ime.md).
 - **Hardware Keyboard & Shortcuts** (**Settings → Hardware Keyboard & Shortcuts**, zero extra permissions):
   - Choose local **Physical Keyboard Input (Local / Desktop / XR)** mode (**Android IME Bridge (Default)** vs. **Direct Passthrough (Desktop / XR)**), and under **Android IME Bridge** optionally enable the single-screen **Android IME Window with Physical Keyboard** policy (**Hidden (Default)** / **Floating Button (Manual On-Demand)** / **Auto-Follow Text Input (Candidate Bar)**) so IMEs with compact hardware candidate bars (e.g., Gboard) can display candidates without blind typing.
   - Customize **Unlock Pointer** (default `Ctrl+Alt+G`), **Cycle External Windows** (default `Alt+Tab`, with `Shift` reverse cycling and safe presets such as ``Alt+` `` / `Ctrl+Alt+Tab`), **Toggle Start Menu** (default `Ctrl+Alt+Space`), and **Toggle Android IME** (default disabled; presets `Ctrl+Alt+K` / `I` / `O`) live across all open windows and external displays.

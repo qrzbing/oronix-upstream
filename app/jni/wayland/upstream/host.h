@@ -47,13 +47,10 @@ struct up_stage {
 struct up_desktop_ime {
     int64_t owner;
     int target, bottom, margin;
-    uint32_t tap_session;
-    int64_t tap_time_ms; // identity of a completed direct tap, or -1
 };
 struct up_viewport {
     int64_t owner;
     int w, h, client_w, client_h, bottom, margin;
-    double tap_y;
 };
 double up_project_editor(struct up_stage st, struct up_viewport view, struct ime_snapshot *ime);
 struct up_stage up_stage(int id);

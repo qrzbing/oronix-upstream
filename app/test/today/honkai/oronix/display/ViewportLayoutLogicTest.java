@@ -3,6 +3,7 @@ package today.honkai.oronix.display;
 import java.io.File;
 import java.util.Locale;
 import today.honkai.oronix.I18n;
+import today.honkai.oronix.input.ImeEditor;
 
 public final class ViewportLayoutLogicTest {
     private static int passed = 0;
@@ -10,6 +11,16 @@ public final class ViewportLayoutLogicTest {
     private static void check(boolean cond, String msg) {
         if (!cond) throw new AssertionError("FAIL: " + msg);
         passed++;
+    }
+
+    private static ImeEditor caret(int x, int y, int w, int h) {
+        return new ImeEditor(1, 7, 1, 0, 0, null, 0, 0, 0, x, y, w, h, w, h);
+    }
+
+    private static int pan(int rootHeight, int inset, int safeTop, int viewTop, int viewHeight,
+                           int y, int height, int margin) {
+        return ViewportLayoutLogic.imePan(1, caret(20, y, 1, height), rootHeight, inset, safeTop,
+            viewTop, 500, viewHeight, margin);
     }
 
     public static void main(String[] args) {
@@ -116,29 +127,39 @@ public final class ViewportLayoutLogicTest {
         check(sClientFit.isClientSize() && sClientFit.aspectFit && "client@fit".equals(sClientFit.toCanonicalString()),
             "parse client@fit");
 
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 1100, 24, 0) == 47,
+        ImeEditor editor = caret(30, 500, 0, 20);
+        check(ViewportLayoutLogic.imePan(1, editor, 1000, 400, 40, 100, 500, 800, 32) == 52,
+            "zero-width insertion marker is valid");
+        check(ViewportLayoutLogic.imePan(2, editor, 1000, 400, 40, 100, 500, 800, 32) == 0,
+            "foreign editor cannot move this window");
+        for (ImeEditor invalid : new ImeEditor[]{ null, caret(30, 700, 0, 0), caret(30, 700, -1, 20),
+                caret(-1, 700, 1, 20), caret(500, 700, 1, 20), caret(30, 800, 1, 20) }) {
+            check(ViewportLayoutLogic.imePan(1, invalid, 1000, 400, 40, 100, 500, 800, 32) == 0,
+                "missing, invalid or offscreen caret restores the view");
+        }
+        check(pan(2400, 1323, 0, 0, 2400, 1100, 24, 0) == 47,
             "only lift the obscured part of the caret");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 750, 24, 0) == 0
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 800, 24, 0) == 47,
+        check(pan(2400, 1323, 0, 300, 1800, 750, 24, 0) == 0
+            && pan(2400, 1323, 0, 300, 1800, 800, 24, 0) == 47,
             "pan uses the centered view's unshifted origin");
-        check(ViewportLayoutLogic.imePan(2400, 0, 0, 0, 2400, 2300, 24, 0) == 0
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 2700, 24, 0) == 0,
+        check(pan(2400, 0, 0, 0, 2400, 2300, 24, 0) == 0
+            && pan(2400, 1323, 0, 0, 2400, 2700, 24, 0) == 0,
             "keyboard hidden or stale offscreen caret restores the view");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 1000, 24, 96) == 43
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 900, 24, 96) == 0,
+        check(pan(2400, 1323, 0, 0, 2400, 1000, 24, 96) == 43
+            && pan(2400, 1323, 0, 0, 2400, 900, 24, 96) == 0,
             "the margin keeps the caret clear of the keyboard edge");
-        check(ViewportLayoutLogic.imePan(2400, 1323, 0, 0, 2400, 2390, 24, 96) == 1323
-            && ViewportLayoutLogic.imePan(2400, 1323, 0, 300, 1800, 1790, 24, 96) == 1023,
+        check(pan(2400, 1323, 0, 0, 2400, 2390, 24, 96) == 1323
+            && pan(2400, 1323, 0, 300, 1800, 1790, 24, 96) == 1023,
             "the view's bottom edge stays at or below the keyboard");
-        check(ViewportLayoutLogic.imePan(900, 780, 80, 80, 820, 500, 24, 96) == 500
-            && ViewportLayoutLogic.imePan(900, 780, 80, 180, 600, 320, 90, 96) == 420,
+        check(pan(900, 780, 80, 80, 820, 500, 24, 96) == 500
+            && pan(900, 780, 80, 180, 600, 320, 90, 96) == 420,
             "sacrifice the margin before moving the caret above the safe top");
-        check(ViewportLayoutLogic.imePan(900, 820, 80, 80, 820, 500, 24, 96) == 0
-            && ViewportLayoutLogic.imePan(900, 780, 80, 0, 900, 60, 100, 96) == 0,
+        check(pan(900, 820, 80, 80, 820, 500, 24, 96) == 0
+            && pan(900, 780, 80, 0, 900, 60, 100, 96) == 0,
             "no usable vertical space or target already above safe top");
-        check(ViewportLayoutLogic.imePan(900, 200, 0, 150, 500, 490, 20, 96) == 0
-            && ViewportLayoutLogic.imePan(900, 300, 0, 0, 900, -1, 20, 32) == 0
-            && ViewportLayoutLogic.imePan(900, 300, 0, 0, 900, 820, -1, 32) == 0,
+        check(pan(900, 200, 0, 150, 500, 490, 20, 96) == 0
+            && pan(900, 300, 0, 0, 900, -1, 20, 32) == 0
+            && pan(900, 300, 0, 0, 900, 820, -1, 32) == 0,
             "no overlap or invalid caret geometry");
 
         ViewportLayoutLogic.ViewportLayout lFull = ViewportLayoutLogic.computeViewportLayout(sFull, 3392, 2400, 800, 600, 120);

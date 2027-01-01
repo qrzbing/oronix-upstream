@@ -11,6 +11,16 @@ public final class InputPrefs {
 
     private InputPrefs() {}
 
+    public static String getImeMode(Context ctx) {
+        return ImePolicyLogic.normalizeImeMode(
+            PrefsStore.prefs(ctx).getString(PrefsStore.KEY_IME_MODE, ImePolicyLogic.IME_MODE_PAN));
+    }
+
+    public static void setImeMode(Context ctx, String v) {
+        PrefsStore.prefs(ctx).edit().putString(
+            PrefsStore.KEY_IME_MODE, ImePolicyLogic.normalizeImeMode(v)).apply();
+    }
+
     public static boolean isImeDebugHudEnabled(Context ctx) {
         return PrefsStore.prefs(ctx).getBoolean(PrefsStore.KEY_IME_DEBUG_HUD, false);
     }

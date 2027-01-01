@@ -3,6 +3,7 @@ package today.honkai.oronix.display;
 import java.util.Locale;
 import today.honkai.oronix.I18n;
 import today.honkai.oronix.S;
+import today.honkai.oronix.input.ImeEditor;
 
 /**
  * Pure-JVM viewport layout, scale, orientation, status-bar/cutout policy, back navigation policy,
@@ -40,6 +41,8 @@ public final class ViewportLayoutLogic {
     public static final String BACK_MODE_IGNORE = "ignore";
     public static final int CUTOUT_IGNORE_ALL = -1;
     public static final int CUTOUT_MAX_DP_LIMIT = 200;
+
+    public static final int IME_PAN_MARGIN_DP = 32;
 
     static final float MIN_VALID_REFRESH_HZ = 24f;
     static final float MAX_VALID_REFRESH_HZ = 480f;
@@ -172,9 +175,12 @@ public final class ViewportLayoutLogic {
      * canvas. Stop at the safe top even if a tall caret or the margin cannot fit.
      * The view's bottom edge never rises above the keyboard.
      */
-    static int imePan(int rootHeight, int imeBottom, int safeTop, int viewTop, int viewHeight,
-                      int y, int height, int margin) {
-        if (imeBottom <= 0 || imeBottom >= rootHeight || y < 0 || y >= viewHeight || height < 0) return 0;
+    static int imePan(int winId, ImeEditor editor, int rootHeight, int imeBottom, int safeTop,
+                      int viewTop, int viewWidth, int viewHeight, int margin) {
+        if (winId <= 0 || editor == null || editor.winId != winId || !editor.hasCursor()
+                || editor.x < 0 || editor.x >= viewWidth) return 0;
+        int y = editor.y, height = editor.height;
+        if (imeBottom <= 0 || imeBottom >= rootHeight || y < 0 || y >= viewHeight) return 0;
         int visibleBottom = rootHeight - imeBottom;
         if (visibleBottom <= safeTop) return 0;
         long caretTop = (long) viewTop + y;

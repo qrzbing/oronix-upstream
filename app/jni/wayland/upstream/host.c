@@ -74,8 +74,7 @@ static bool ime_changed(const struct ime_snapshot *old, const struct ime_snapsho
 }
 
 // The editor arrives in unshifted window pixels. Project it through the very
-// same stage that the worker uses to place tiles. A tap can guide the view but
-// must never be advertised to Android as a real insertion marker.
+// same stage that the worker uses to place tiles, even when panning is disabled.
 double up_project_editor(struct up_stage st, struct up_viewport view, struct ime_snapshot *ime) {
     if (view.w <= 0 || view.h <= 0) return 0;
     if (st.w <= 0 || st.h <= 0) {
@@ -83,25 +82,23 @@ double up_project_editor(struct up_stage st, struct up_viewport view, struct ime
         return 0;
     }
     double sx = (double)st.w / view.w, sy = (double)st.h / view.h;
-    bool caret = ime->width > 0 || ime->height > 0;
-    double y = caret ? ime->y : view.tap_y;
+    if (ime->width < 0 || ime->height < 0 || (!ime->width && !ime->height)) return 0;
+    double x = st.x + ime->x * sx, top = st.y + ime->y * sy;
     double edge = (double)st.canvas_h - view.bottom;
+    double safe_top = fmax(0, st.y);
     double lift = 0;
-    if (view.bottom > 0 && edge > fmax(0, st.y) && y >= 0 && y < view.h &&
-            (!caret || (ime->x >= 0 && ime->x < view.w && ime->height >= 0))) {
-        double top = st.y + y * sy;
-        double bottom = top + (caret ? fmax(0, ime->height) * sy : 0);
-        // Never expose space below the window or lift the insertion point
-        // behind the top of its column, even with a very tall keyboard.
-        double limit = fmin((double)st.y + st.h - edge, top - fmax(0, st.y));
+    if (view.bottom > 0 && edge > safe_top && ime->x >= 0 && ime->x < view.w &&
+            ime->y >= 0 && ime->y < view.h) {
+        // As in ViewportLayoutLogic.imePan, keep the caret below the top
+        // of the column and never expose space below the window.
+        double bottom = top + ime->height * sy;
+        double limit = fmin((double)st.y + st.h - edge, top - safe_top);
         lift = fmax(0, fmin(limit, bottom + view.margin - edge));
     }
-    if (caret) {
-        ime->x = lround(st.x + ime->x * sx);
-        ime->y = lround(st.y + ime->y * sy - lift);
-        if (ime->width > 0) ime->width = lround(fmax(1, ime->width * sx));
-        if (ime->height > 0) ime->height = lround(fmax(1, ime->height * sy));
-    }
+    ime->x = lround(x);
+    ime->y = lround(top - lift);
+    if (ime->width > 0) ime->width = lround(fmax(1, ime->width * sx));
+    if (ime->height > 0) ime->height = lround(fmax(1, ime->height * sy));
     return lift / sy;
 }
 
@@ -124,7 +121,7 @@ double up_state(int id, bool text, bool popup, bool reactive, struct up_viewport
             s->ime = ime;
         }
         s->popup = popup;
-        s->tracks_stage = reactive || (view.w > 0 && (ime.session || view.bottom > 0));
+        s->tracks_stage = reactive || (view.w > 0 && ime.session);
     }
     pthread_mutex_unlock(&g_lock);
     if (moved) {
